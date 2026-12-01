@@ -52,7 +52,7 @@ skills/wechat-miniprogram-publish/ 微信小程序双端同步与发布 Skill
 
 ```text
 请安装或加载「房贷现金流计算器」配套的 family-freedom-planner Skill：
-https://github.com/bxfzzti/mortgage-cashflow
+https://github.com/bxfzzti/home
 技能路径：skills/family-freedom-planner
 
 请完整读取 SKILL.md，说明是否持久安装、是否可以执行脚本。

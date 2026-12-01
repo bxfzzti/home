@@ -630,7 +630,7 @@ function buildAiSkillPrompt(rawInput, vmOrResult, options = {}) {
 
   const lines = [
     includeUrl
-      ? '请加载家庭重大决策规划助手（family-freedom-planner Skill，开源仓库 github.com/bxfzzti/mortgage-cashflow，路径 skills/family-freedom-planner），完整读取 SKILL.md 后基于我下方刚算出的买房数据帮我做 3–10 年深度规划：'
+      ? '请加载家庭重大决策规划助手（family-freedom-planner Skill，开源仓库 github.com/bxfzzti/home，路径 skills/family-freedom-planner），完整读取 SKILL.md 后基于我下方刚算出的买房数据帮我做 3–10 年深度规划：'
       : '请用「家庭重大决策规划助手（family-freedom-planner）」的渐进问诊与多维压力测试框架，基于我下方刚算出的买房数据帮我做 3–10 年深度分析：',
     '',
     '【我的当前测算数据】',

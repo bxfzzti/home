@@ -153,7 +153,7 @@ test('AI prompt packs current numbers and omits URL on miniprogram', () => {
   const vm = buildViewModel(DEFAULT_INPUT);
   const webPrompt = buildAiSkillPrompt(DEFAULT_INPUT, vm, { platform: 'web' });
   const mpPrompt = buildAiSkillPrompt(DEFAULT_INPUT, vm, { platform: 'miniprogram' });
-  assert.ok(webPrompt.includes('github.com/bxfzzti/mortgage-cashflow'));
+  assert.ok(webPrompt.includes('github.com/bxfzzti/home'));
   assert.ok(!mpPrompt.includes('http://') && !mpPrompt.includes('https://') && !mpPrompt.includes('github.com'));
   assert.ok(mpPrompt.includes('房屋总价：300 万元'));
   assert.equal(APP_NAME, '房贷现金流计算器');
