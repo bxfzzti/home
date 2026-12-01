@@ -1,0 +1,18 @@
+{
+  "name": "family-freedom-planner",
+  "version": "2.0.0",
+  "private": true,
+  "description": "买房小账本（网页版 + 微信小程序双端共享核心）",
+  "scripts": {
+    "sync": "node scripts/sync-core.mjs",
+    "sync:check": "node scripts/sync-core.mjs --check",
+    "test": "node scripts/sync-core.mjs --check && node --test site/tests/*.test.mjs",
+    "web:dev": "python3 -m http.server 8765 --directory site",
+    "mp:check": "node scripts/mp-ci.mjs check",
+    "mp:preview": "node scripts/mp-ci.mjs preview",
+    "mp:upload": "node scripts/mp-ci.mjs upload"
+  },
+  "devDependencies": {
+    "miniprogram-ci": "^2.0.0"
+  }
+}

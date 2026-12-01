@@ -12,6 +12,8 @@ dist/
 .DS_Store
 
 # Local credentials and private planning runs (synthetic examples stay tracked)
+node_modules/
+.mp-preview-qrcode.jpg
 .env
 .env.*
 !.env.example

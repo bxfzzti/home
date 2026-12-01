@@ -1,106 +1,69 @@
-<div align="center">
-<img src="site/icon.svg" width="72" alt="买房小账本">
+# 买房小账本（Home Ledger · `family-freedom-planner`）
 
-# 买房小账本
+**买房小账本**是一个免费开源、纯本地计算、零登录无后端的家庭买房算账工具——帮你在签合同前把「真实月供实掏、买后现金安全感、卖旧买新置换回款、36 个月人生节点现金流、提前还款省息对比、多套房源横向 PK」一次算明白。
 
-**算清首付、月供，和买房后的生活。**
+- **在线使用（主站）**：[https://home.dayai.vip](https://home.dayai.vip)
+- **GitHub Pages 镜像**：[https://bxfzzti.github.io/family-freedom-planner/](https://bxfzzti.github.io/family-freedom-planner/)
+- **开源协议**：[Apache License 2.0](./LICENSE)
 
-免费开源的买房决策工具。打开网页就能算商业贷、公积金和组合贷，比较不同首付，看看收入变化后还能留下多少现金。
+---
 
-[打开计算器](https://bxfzzti.github.io/family-freedom-planner/) · [配套 AI Skill](#让-ai-帮你做深入分析) · [安装说明](INSTALL_PROMPT.md)
+## v2.0 核心能力
 
-无需登录 · 浏览器本地计算 · Apache-2.0
-</div>
+1. **公积金双视角（月冲 + 提取时间差）**
+   - 区分「银行合同月供」与扣除双边月缴存后的「实际工资卡月均实掏」。
+   - 区分「交割瞬间手头现金」与「购房后待提取公积金到账后现金」。
+2. **卖旧买新置换压测**
+   - 录入旧房挂牌估价、未还清贷款、交易杂费与预期降价幅度，一键自动给出 `0% / -5% / -10%` 三档降价压力测算。
+3. **36 个月人生节点现金流推演**
+   - 支持叠加阶段性人生波动（生育育儿、休假、换工作窗口期等），交互式 SVG 图表支持鼠标/手指逐月探查「收入正常 / 降薪 / 0 收入」三条现金曲线及安全底线。
+4. **提前还款模拟器**
+   - 在指定月份对比「**缩短年限**」与「**减少月供**」的省息总额、月供/期数变化，并自动校验还款后是否跌破家庭现金底线。
+5. **反推看房最高预算 + 税费速算**
+   - 根据手头可用现金、装修预留、安全底线和可承受每月实掏上限，二分反推最高可负担总价与卡点分析（首付/现金受限、月供受限、公积金封顶），并生成保守/稳妥/上限三档参考，一键带入细算。
+6. **多套候选房 PK 看板 & 一键分享导出**
+   - 本地保存最多 3 套方案横向对比，内置 3 套常见情境一键体验。
+   - 支持导出 `1080×1350` PNG 家庭讨论卡片、生成参数化分享链接、导出 `.txt` 对账单，以及一键复制带完整测算数据的 **AI 深度分析提示词**。
 
-![买房小账本网页](site/preview.jpg)
+---
 
-## 可以算什么
-
-| 你关心的问题 | 小账本提供什么 |
-| --- | --- |
-| 每月要还多少？ | 商业贷款、公积金贷款、组合贷；等额本息与等额本金 |
-| 首付多付10万值不值？ | 并列比较首月还款、买后现金和全期利息 |
-| 装修完手里还剩多少钱？ | 从现金扣除首付、全部交易税费、装修与家具家电 |
-| 收入下降之后呢？ | 正常、自定收入降幅、零收入三种情景的36个月现金变化 |
-| 怎么和家人一起商量？ | 下载包含输入条件、结果及假设的文本摘要 |
-
-首付、利率、现金底线由你填写。工具呈现取舍，不根据统一月供比例替你判断“可以买”。
-
-## 打开就能用
-
-访问 **[买房小账本](https://bxfzzti.github.io/family-freedom-planner/)**，将虚构示例替换成自己的数字。
-
-1. 填房价、首付、已经到账且可动用的现金，以及交易和装修费用。
-2. 填银行确认的贷款利率、期限、公积金额度，选择还款方式。
-3. 填买房后的税后月收入和其他月支出，比较首付与收入变化。
-
-金额字段用**万元**，利率用**年利率百分数**。其他月支出不含本次新房贷，仍需包含其他债务还款。准备提取但未到账的公积金不直接算作现金。
-
-网站适配手机浏览器；目前是网页工具，**尚未发布微信小程序**。
-
-## 数字怎么算
-
-- 等额本息使用标准月度摊还公式；等额本金逐月按剩余本金计息。组合贷分别计算后相加。
-- 买后现金 = 已到账可用现金 − 首付 − 全部交易税费 − 装修家具家电。
-- 未来现金逐月加入收入、扣除其他支出与实际月供；贷款到期后停止扣款。
-- 网页假定利率固定、其他收支固定、投资收益为0；不模拟调息、提前还款、额外大额支出和月内支付顺序。
-- 利率、额度、首付比例及税费须按实际审批和当地规则确认。示例利率不代表当前政策；现金不足会显示资金缺口。
-
-网页是独立的条件测算器，不声称执行了配套 Skill 的完整家庭规划校验。想进一步考虑置换时序、孩子上学和职业变化，可以使用下面的 Skill。
-
-## 让 AI 帮你做深入分析
-
-复杂问题可以交给配套的家庭重大决策 Skill，例如：
-
-> 想换一套离公司近的房子，但担心以后收入下降。首付应该多付一点，还是多留一点现金？
-
-复制给支持读取仓库和执行脚本的 Agent：
+## 仓库结构与双端同源架构
 
 ```text
-请安装或加载“买房小账本”配套的 family-freedom-planner Skill：
-https://github.com/bxfzzti/family-freedom-planner
-技能路径：skills/family-freedom-planner
-
-请完整读取 SKILL.md，说明是否持久安装、是否可以执行脚本。
-复用我提供的已知信息，每轮最多补充三个关键项。
-帮我比较首付、买后现金、收入变化与生活目标，不直接套统一比例。
+family-freedom-planner/
+├── shared/
+│   └── ledger-core.mjs              # 唯一算账与校验真源（ESM）
+├── scripts/
+│   ├── sync-core.mjs                # 同步到 site/ 与 miniprogram/（生成 CommonJS 兼容版本）
+│   └── mp-ci.mjs                    # 微信小程序 CI 上传/预览辅助脚本
+├── site/                            # 网页端（纯原生 HTML/CSS/ESM，零构建依赖，托管于 home.dayai.vip）
+│   ├── index.html
+│   ├── styles.css
+│   ├── app.mjs
+│   ├── calculator.mjs
+│   ├── ledger-core.mjs
+│   ├── card-export.mjs              # 纯前端 Canvas 2D PNG 讨论卡片生成
+│   ├── _headers                     # Cloudflare Pages 安全响应头
+│   └── tests/
+│       ├── calculator.test.mjs
+│       └── v2.test.mjs
+├── miniprogram/                     # 微信小程序端（同源核心 + 原生 WXML/WXSS/Canvas 2D）
+└── skills/                          # 配套 Agent Skills（如买房算账顾问 Skill）
 ```
 
-[完整安装与验收说明](INSTALL_PROMPT.md)。本轮读取不等于已安装；外部 AI 平台可能自行收费。
+> **设计原则**：我们只给**条件测算与风险边界**，绝不替家庭武断拍板“能不能买”，也不强行套用生硬的统一收入比。
 
-项目原名 Family Freedom Planner / 家庭重大决策规划助手。现在对外以“买房小账本”聚焦买房场景；仓库 URL、Skill 标识和安装目录继续保留，已有用户无需迁移。底层仍支持教育、职业、债务和养老等关联分析。
+---
 
-## 隐私与开放
-
-网页没有账户、付费档位、广告、分析追踪、数据上传或自动持久化。刷新页面恢复虚构示例，主动下载的摘要由你保管。托管服务可能保留普通访问日志，家庭金额不发送到服务端。
-
-源代码、网页计算器和 Skill 均以 [Apache-2.0](LICENSE) 开放。家庭上下文和规划文件保持私有，详见 [PRIVACY.md](PRIVACY.md)。
-
-## 开发与验证
-
-纯静态网站，无需安装前端依赖：
+## 本地开发与验证
 
 ```bash
-python3 -m http.server 8765 --directory site
-# 打开 http://localhost:8765
-node --test site/tests/*.test.mjs
+# 1. 从 shared/ledger-core.mjs 同步到网页端与小程序端
+npm run sync
+
+# 2. 运行同步校验 + 全部单元测试（含 Web 与 MiniProgram 一致性校验）
+npm test
+
+# 3. 启动本地网页预览
+npm run web:dev
 ```
-
-配套 Python Skill 使用标准库：
-
-```bash
-python3 -m unittest discover -s skills/family-freedom-planner/tests -p 'test_*.py'
-python3 skills/family-freedom-planner/scripts/check_installation.py
-python3 skills/family-freedom-planner/scripts/demo_controlled_run.py
-```
-
-网页与 Skill 分别测试。Skill v1.5 的175项单元测试及10例实际对话证据见 [QA报告](QA_REPORT.json) 和 [发布验收](docs/release-verification-v1.5.md)；38个benchmark检查覆盖结构，不代表38次模型实测。网页计算测试见 [site/tests](site/tests)。
-
-```text
-site/                             网页、独立计算模块及测试
-skills/family-freedom-planner/    Python Skill、脚本、参考资料、示例和评测
-.github/workflows/               Python校验和网页发布
-docs/                           设计与版本验收记录
-```
-
-视觉表达参考 [Aerial 网站](https://aerial.qust.me/) 的简洁产品介绍方式。本项目页面、图标和计算器独立实现，不复用其图片或产品代码。

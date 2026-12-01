@@ -1,29 +1,472 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f5f7"><meta name="description" content="买房小账本：免费开源的房贷与买房决策工具。计算首付、组合贷、月供，比较买后现金与收入下降情景。"><title>买房小账本 · 算清房子，也算清生活</title><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"></head>
-<body><header><a class="brand" href="#"><img src="icon.svg" alt="" width="27" height="27">买房小账本</a><nav><a href="#calculator">算一笔</a><a href="#why">为什么做</a><a href="#agent">深入分析</a><a href="https://github.com/bxfzzti/family-freedom-planner" target="_blank" rel="noreferrer">GitHub ↗</a></nav></header>
-<main><section class="hero"><p class="eyebrow">免费 · 开源 · 无需登录</p><h1>买房之前，<br><span>把账算明白。</span></h1><p class="intro">首付多一点，还是手里多留一点？<br>算清月供，也看看买房后的生活。</p><a class="button" href="#calculator">开始算一笔 <span>↓</span></a><p class="micro">数据仅在当前浏览器计算，不上传、不自动保存。</p><div class="hero-note"><span class="house-mark">⌂</span><span>一套房。几种选择。<br><strong>心里有数，再做决定。</strong></span></div></section>
-<section id="calculator" class="workspace"><div class="section-title"><div><p class="eyebrow">YOUR HOME, YOUR NUMBERS</p><h2>这套房，怎么付？</h2></div><button class="text-button" id="reset">恢复虚构示例 ↺</button></div><p class="muted">下方是虚构示例。换成你的数字，结果随输入更新。金额单位：万元。</p>
-<div class="calculator"><form id="form" novalidate><fieldset><legend><b>01</b> 房子与首付</legend><div class="fields">
-<label>房屋总价 <span>万元</span><input id="price" type="number" min="0" step="1" value="300" required></label>
-<label>首付金额 <span>万元</span><input id="down" type="number" min="0" step="1" value="100" required></label>
-<label>已到账可用现金 <span>万元</span><input id="cash" type="number" min="0" step="1" value="150" required></label>
-<label>全部交易税费 <span>万元</span><input id="fees" type="number" min="0" step=".1" value="6" required></label>
-<label class="wide">装修、家具及家电合计 <span>万元</span><input id="renovation" type="number" min="0" step="1" value="20" required></label></div><p class="hint">可用现金不含未到账的卖房款、公积金提取或借款。卖房款先扣清偿旧贷及卖房费用。</p></fieldset>
-<fieldset><legend><b>02</b> 贷款怎么还</legend><div class="fields">
-<label>贷款类型<select id="type"><option value="mixed">组合贷款</option><option value="bank">商业贷款</option><option value="fund">公积金贷款</option></select></label>
-<label>还款方式<select id="method"><option value="annuity">等额本息</option><option value="principal">等额本金</option></select></label>
-<label id="fund-label">公积金贷款金额 <span>万元</span><input id="fund" type="number" min="0" step="1" value="80"></label>
-<label>贷款期限 <span>年</span><input id="years" type="number" min="1" max="50" step="1" value="30"></label>
-<label id="bank-rate-label">商业贷款年利率 <span>%</span><input id="bankRate" type="number" min="0" max="100" step=".01" value="3.1"></label>
-<label id="fund-rate-label">公积金年利率 <span>%</span><input id="fundRate" type="number" min="0" max="100" step=".01" value="2.6"></label></div><p class="hint">利率和额度为示例，按你的银行审批填写。假设利率全程不变，暂不模拟提前还款。</p></fieldset>
-<fieldset><legend><b>03</b> 买房后的生活</legend><div class="fields">
-<label>家庭税后月收入 <span>万元</span><input id="income" type="number" min="0" step=".1" value="2.5"></label>
-<label>买房后其他月支出 <span>万元</span><input id="expenses" type="number" min="0" step=".1" value="1"></label>
-<label>想保留的现金底线 <span>万元</span><input id="reserve" type="number" min="0" step="1" value="20"></label>
-<label>试试收入下降 <span>%</span><input id="drop" type="number" min="0" max="100" step="5" value="50"></label></div><p class="hint">其他支出含生活、育儿、赡养及其他还款，不含本次新房贷；不再支付的原租金应剔除。现金底线由你设定。</p></fieldset></form>
-<div class="results"><div id="error" role="alert" hidden></div><div id="output" aria-live="polite"><div class="result-top"><span id="payment-title">每月还款</span><span class="badge">按当前输入测算</span></div><p class="payment"><span id="monthly"></span><small>元 / 月</small></p><p class="muted" id="loan-detail"></p><div class="stats"><div><span>买后剩余现金</span><strong id="remaining"></strong></div><div><span>首月收支结余</span><strong id="surplus"></strong></div><div><span>贷款总额</span><strong id="total"></strong></div><div><span>全期利息</span><strong id="interest"></strong></div></div><p id="cash-note" class="notice"></p><div class="chart-heading"><h3>未来 3 年，现金怎么变</h3><span>万元</span></div><svg id="chart" viewBox="0 0 580 210" role="img" aria-label="正常、收入下降和零收入情景下的36个月现金变化"></svg><div class="chart-legend"><span>● 正常收入</span><span>● <i id="drop-label">收入下降</i></span><span>● 零收入</span></div><div id="scenario-notes"></div><p class="hint">从买后现金起算，房贷按还款表逐月扣除。其余收支不变、收益为0，无额外大额支出；仅覆盖36个月，不检查月内支付先后。</p><button class="button export" id="export">下载这份测算 ↓</button></div></div></div></section>
-<section class="comparison"><div class="section-title"><div><p class="eyebrow">A LITTLE MORE ROOM</p><h2>多付首付，换来了什么？</h2></div></div><p class="muted">在当前首付上下各调整 10 万元。公积金贷款优先保留，剩余部分由商业贷款补足；纯公积金模式需另核可贷额度。</p><div id="compare" class="compare-grid"></div><p class="hint">候选金额仅供比较，不代表银行允许的首付比例。减少月供和保留现金，各有取舍。</p></section>
-<section id="why" class="why"><p class="eyebrow">算清房子，也算清生活</p><h2>月供之外，<br><span>还有你的每一天。</span></h2><div class="stories"><article><span>01 / 留一点余地</span><h3>首付不是越多越好。</h3><p>把交易税费、装修和家具一起算进去，看看付完首付后，手里真正剩下多少现金。</p></article><article><span>02 / 换个条件再看</span><h3>收入会变，账也要重算。</h3><p>试着调低收入。看看什么时候开始动用储备，再讨论哪种还款安排更适合自己。</p></article><article><span>03 / 一起做决定</span><h3>数字清楚了，才好商量。</h3><p>下载一份带输入条件的测算，和家人讨论。把通勤、居住和照顾孩子的需要，也放进决定里。</p></article></div></section>
-<section id="agent" class="agent"><div><p class="eyebrow">不止一笔房贷</p><h2>问题复杂一点？<br>让 AI 帮你一起梳理。</h2><p>换房、孩子上学、换工作交织在一起时，可以使用配套的家庭决策 Skill。逐步补充信息，对比方案与条件。</p><button class="button" id="copy">复制 Skill 安装说明</button><p id="copy-status" role="status"></p><a href="https://github.com/bxfzzti/family-freedom-planner/blob/main/INSTALL_PROMPT.md">查看完整安装说明 ↗</a></div><blockquote>“想换一套离公司近的房子，<br>但担心以后收入下降。<br>首付应该多付一点，<br>还是多留一点现金？”<footer>从一个真实问题开始。每轮最多补充三个关键项。</footer></blockquote></section>
-<section class="faq"><h2>你可能还想知道</h2><details><summary>计算结果意味着“可以买”吗？</summary><p>这里只计算给定条件下的贷款和现金流，不自动推荐买卖。利率、可贷额度、首付比例及税费应以实际审批和当地规则为准。收入下降是你设定的情景，不是预测。</p></details><details><summary>会保存我的家庭数据吗？</summary><p>本网站没有账号、分析追踪或数据上传。输入只留在当前页面，刷新会恢复示例。主动下载的文本由你自行保管。托管服务可能记录普通访问日志，家庭金额不会发送到服务端。</p></details><details><summary>这是微信小程序吗？</summary><p>这是支持手机浏览器的网页工具，目前没有发布微信小程序。网站和计算模块开源，后续可以继续开发小程序版本。</p></details><details><summary>收费吗？</summary><p>网站和配套 Skill 免费、开源，采用 Apache-2.0。使用外部 AI 平台时，其服务可能自行收费。</p></details></section>
-</main><footer class="footer"><span>⌂ 买房小账本</span><a href="https://github.com/bxfzzti/family-freedom-planner">开源于 GitHub ↗</a></footer><script type="module" src="app.mjs"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f7">
+  <title>买房小账本 · 算清房子，也算清生活</title>
+  <meta name="description" content="买房小账本 v2.0：免费开源的买房决策工具。支持商业/公积金/组合贷、公积金月冲、卖旧买新置换、人生节点现金流、提前还款对比、预算反推与多套房同屏 PK。">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://home.dayai.vip/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://home.dayai.vip/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="买房小账本 · 算清房子，也算清生活">
+  <meta property="og:description" content="算清月供、实际自掏、买后现金、卖旧买新置换与未来 3 年抗风险余地。纯浏览器本地计算，不上传数据。">
+  <meta property="og:image" content="https://home.dayai.vip/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="#"><img src="icon.svg" alt="" width="27" height="27">买房小账本 <span class="ver-tag">v2.0</span></a>
+    <nav>
+      <a href="#calculator">算一笔</a>
+      <a href="#pk-board">多套对比</a>
+      <a href="#why">为什么做</a>
+      <a href="#agent">AI 深入分析</a>
+      <a href="https://github.com/bxfzzti/family-freedom-planner" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">免费 · 开源 · 无需登录 · 本地自动存草稿</p>
+      <h1>买房之前，<br><span>把账算明白。</span></h1>
+      <p class="intro">首付多一点，还是手里多留一点？<br>算清银行月供、实际自掏、卖旧买新置换，也看看买房后 3 年的真实生活余地。</p>
+      <div class="hero-cta">
+        <a class="button" href="#calculator">开始算这套房 <span>↓</span></a>
+        <button class="button button-secondary" id="hero-to-budget" type="button">不知道能买多少钱？反推预算 →</button>
+      </div>
+      <p class="micro">所有计算仅在当前浏览器完成，不上传服务器；刷新不会丢草稿，可随时一键清空。</p>
+      <div class="hero-note">
+        <span class="house-mark">⌂</span>
+        <span>一套房 · 几种生活选择。<br><strong>不替你喊“可以买”，只帮全家看清代价与底线。</strong></span>
+      </div>
+    </section>
+
+    <section id="calculator" class="workspace">
+      <div class="section-title">
+        <div>
+          <p class="eyebrow">YOUR HOME, YOUR NUMBERS</p>
+          <h2>把这笔账算清楚</h2>
+        </div>
+        <div class="title-actions">
+          <div class="mode-switch" role="tablist" aria-label="计算模式切换">
+            <button class="mode-btn active" id="mode-ledger-btn" type="button" role="tab" aria-selected="true">算这套房</button>
+            <button class="mode-btn" id="mode-budget-btn" type="button" role="tab" aria-selected="false">反推看房预算</button>
+          </div>
+          <button class="text-button" id="reset" type="button">恢复示例 / 清空 ↺</button>
+        </div>
+      </div>
+
+      <!-- Mode 1: Detailed Home Ledger -->
+      <div id="panel-ledger">
+        <p class="muted">默认只需填基础 3 步；需要算「公积金月冲 / 卖旧买新 / 产后或入学支出变化 / 提前还款」时，在下方按需展开即可。金额单位：万元。</p>
+
+        <div class="calculator">
+          <form id="form" novalidate>
+            <fieldset>
+              <legend><b>01</b> 房子与首付</legend>
+              <div class="fields">
+                <label>房屋总价 <span>万元</span><input id="price" type="number" min="0" step="1" value="300" required></label>
+                <label>首付金额 <span>万元</span><input id="down" type="number" min="0" step="1" value="100" required></label>
+                <label>已到账可用现金 <span>万元</span><input id="cash" type="number" min="0" step="1" value="150" required></label>
+                <label>全部交易税费 <span>万元</span><input id="fees" type="number" min="0" step="0.1" value="6" required></label>
+                <label class="wide">装修、家具及家电合计 <span>万元</span><input id="renovation" type="number" min="0" step="1" value="20" required></label>
+              </div>
+
+              <details class="sub-drawer" id="tax-drawer">
+                <summary>不知道税费怎么填？按房价快速估算契税与中介费</summary>
+                <div class="sub-body">
+                  <div class="fields">
+                    <label>购房套数
+                      <select id="taxFirstHome">
+                        <option value="true">首套房</option>
+                        <option value="false">二套及以上</option>
+                      </select>
+                    </label>
+                    <label>房屋面积
+                      <select id="taxOver140">
+                        <option value="false">140㎡ 及以下（契税 1%）</option>
+                        <option value="true">140㎡ 以上（1.5% / 2%）</option>
+                      </select>
+                    </label>
+                    <label>中介费比例 <span>%</span><input id="taxAgentPct" type="number" min="0" max="10" step="0.1" value="1"></label>
+                    <label>评估/登记杂费 <span>万元</span><input id="taxMiscWan" type="number" min="0" max="50" step="0.1" value="0.5"></label>
+                  </div>
+                  <div class="tax-preview">
+                    <span id="tax-preview-text">估算税费合计：6.5 万元</span>
+                    <button class="mini-btn" id="apply-tax" type="button">填入上方「交易税费」</button>
+                  </div>
+                  <p class="hint">按现行普惠契税参考区间估算，实际税费（如增值税、个税、各地补贴）请以当地税务核定为准。</p>
+                </div>
+              </details>
+
+              <p class="hint">可用现金不含未到账的卖房款或计划提取的公积金；若要模拟卖旧买新或公积金提取时间差，请在第 04 步打开。</p>
+            </fieldset>
+
+            <fieldset>
+              <legend><b>02</b> 贷款怎么还</legend>
+              <div class="fields">
+                <label>贷款类型<select id="type"><option value="mixed">组合贷款</option><option value="bank">商业贷款</option><option value="fund">公积金贷款</option></select></label>
+                <label>还款方式<select id="method"><option value="annuity">等额本息</option><option value="principal">等额本金</option></select></label>
+                <label id="fund-label">公积金贷款金额 <span>万元</span><input id="fund" type="number" min="0" step="1" value="80"></label>
+                <label>贷款期限 <span>年</span><input id="years" type="number" min="1" max="50" step="1" value="30"></label>
+                <label id="bank-rate-label">商业贷款年利率 <span>%</span><input id="bankRate" type="number" min="0" max="100" step="0.01" value="3.1"></label>
+                <label id="fund-rate-label">公积金年利率 <span>%</span><input id="fundRate" type="number" min="0" max="100" step="0.01" value="2.6"></label>
+              </div>
+              <p class="hint">利率和额度按你的银行审批填写，假设模拟期内利率不变。</p>
+            </fieldset>
+
+            <fieldset>
+              <legend><b>03</b> 买房后的生活</legend>
+              <div class="fields">
+                <label>家庭税后月收入 <span>万元</span><input id="income" type="number" min="0" step="0.1" value="2.5"></label>
+                <label>买后其他月支出 <span>万元</span><input id="expenses" type="number" min="0" step="0.1" value="1"></label>
+                <label>想保留的现金底线 <span>万元</span><input id="reserve" type="number" min="0" step="1" value="20"></label>
+                <label>试试收入下降 <span>%</span><input id="drop" type="number" min="0" max="100" step="5" value="50"></label>
+              </div>
+              <p class="hint">其他支出含生活、育儿、赡养及其他还款，不含本次新房贷；不再支付的原租金应剔除。</p>
+            </fieldset>
+
+            <fieldset class="adv-group">
+              <legend><b>04</b> 进阶条件（按需展开）</legend>
+
+              <details class="adv-card" id="adv-fund-card">
+                <summary>
+                  <span>公积金月冲 &amp; 提取时间差</span>
+                  <small id="adv-fund-badge">未启用</small>
+                </summary>
+                <div class="adv-body">
+                  <div class="fields">
+                    <label>每月公积金冲还 <span>元 / 月</span><input id="fundMonthlyOffset" type="number" min="0" step="100" value="0"></label>
+                    <label>计划提取公积金 <span>万元</span><input id="pendingFundWithdraw" type="number" min="0" step="1" value="0"></label>
+                  </div>
+                  <p class="hint">「月冲」会自动扣除工资卡实际自掏月供；「计划提取」会单独对比签约前与到账后两笔剩余现金，不虚增过户前资金。</p>
+                </div>
+              </details>
+
+              <details class="adv-card" id="adv-tradein-card">
+                <summary>
+                  <span>卖旧买新 · 置换模式与降价压测</span>
+                  <small id="adv-tradein-badge">未启用</small>
+                </summary>
+                <div class="adv-body">
+                  <label class="toggle-row">
+                    <input id="tradeInEnabled" type="checkbox">
+                    <span>启用「卖旧买新」资金闭合与 -5% / -10% 降价压测</span>
+                  </label>
+                  <div class="fields">
+                    <label>旧房当前估值 <span>万元</span><input id="oldHomeValue" type="number" min="0" step="1" value="180"></label>
+                    <label>旧房剩余贷款 <span>万元</span><input id="oldHomeLoan" type="number" min="0" step="1" value="80"></label>
+                    <label>卖房税费与中介费 <span>万元</span><input id="oldHomeSellFee" type="number" min="0" step="0.5" value="4"></label>
+                    <label>按降价几成测算 <span>%</span><input id="oldHomeDiscount" type="number" min="0" max="100" step="1" value="0"></label>
+                  </div>
+                  <p class="hint">右侧将额外列出旧房按原估值（0%）、降价 5%、降价 10% 成交时的净得款与买后现金变化。</p>
+                </div>
+              </details>
+
+              <details class="adv-card" id="adv-event-card">
+                <summary>
+                  <span>未来 3 年人生节点 / 收支突变</span>
+                  <small id="adv-event-badge">未启用</small>
+                </summary>
+                <div class="adv-body">
+                  <label class="toggle-row">
+                    <input id="eventEnabled" type="checkbox">
+                    <span>模拟产休、换工作或子女入学等阶段性收支变化</span>
+                  </label>
+                  <div class="fields">
+                    <label>第几个月开始 <span>1–36</span><input id="eventStartMonth" type="number" min="1" max="36" step="1" value="6"></label>
+                    <label>持续多少个月 <span>月</span><input id="eventDurationMonths" type="number" min="1" max="36" step="1" value="12"></label>
+                    <label>期间月收入减少 <span>元 / 月</span><input id="eventIncomeDrop" type="number" min="0" step="500" value="5000"></label>
+                    <label>期间月支出增加 <span>元 / 月</span><input id="eventExpenseAdd" type="number" min="0" step="500" value="2000"></label>
+                    <label class="wide">起始一次性大额支出（如入学/生育） <span>万元</span><input id="eventOneTimeCost" type="number" min="0" step="0.5" value="0"></label>
+                  </div>
+                  <p class="hint">零收入情景下不会重复扣减「月收入减少」，但会叠加「月支出增加」与「一次性大额支出」。</p>
+                </div>
+              </details>
+
+              <details class="adv-card" id="adv-prepay-card">
+                <summary>
+                  <span>提前还款对比（缩短年限 vs 减少月供）</span>
+                  <small id="adv-prepay-badge">未启用</small>
+                </summary>
+                <div class="adv-body">
+                  <label class="toggle-row">
+                    <input id="prepayEnabled" type="checkbox">
+                    <span>启用第 N 个月一次性提前还款模拟</span>
+                  </label>
+                  <div class="fields">
+                    <label>第几个月提前还 <span>月</span><input id="prepayMonth" type="number" min="1" max="599" step="1" value="24"></label>
+                    <label>提前还款本金 <span>万元</span><input id="prepayAmount" type="number" min="0" step="1" value="20"></label>
+                  </div>
+                  <p class="hint">默认优先偿还利率较高的商贷本金，超出部分再还公积金，并核对还款后当月剩余现金是否跌破底线。</p>
+                </div>
+              </details>
+            </fieldset>
+          </form>
+
+          <div class="results" id="results-panel">
+            <div id="error" role="alert" hidden></div>
+            <div id="output" aria-live="polite">
+              <div class="result-top">
+                <span id="payment-title">每月还款</span>
+                <span class="badge">按当前输入测算</span>
+              </div>
+              <p class="payment"><span id="monthly"></span><small>元 / 月</small></p>
+              <p class="offset-pill" id="offset-pill" hidden></p>
+              <p class="muted" id="loan-detail"></p>
+
+              <div class="stats">
+                <div>
+                  <span id="remaining-label">买后剩余现金</span>
+                  <strong id="remaining"></strong>
+                  <small class="stat-sub" id="remaining-sub" hidden></small>
+                </div>
+                <div>
+                  <span>首月收支结余</span>
+                  <strong id="surplus"></strong>
+                </div>
+                <div>
+                  <span>贷款总额</span>
+                  <strong id="total"></strong>
+                </div>
+                <div>
+                  <span>全期利息</span>
+                  <strong id="interest"></strong>
+                </div>
+              </div>
+
+              <p id="cash-note" class="notice"></p>
+
+              <!-- Trade-in Stress Card -->
+              <div class="adv-result-box" id="trade-in-box" hidden>
+                <div class="adv-box-head">
+                  <h3>卖旧买新 · 降价压力测试</h3>
+                  <span id="trade-in-net-badge"></span>
+                </div>
+                <table class="mini-table">
+                  <thead>
+                    <tr>
+                      <th>成交情景</th>
+                      <th>旧房成交</th>
+                      <th>卖房净得</th>
+                      <th>买后现金</th>
+                    </tr>
+                  </thead>
+                  <tbody id="trade-in-rows"></tbody>
+                </table>
+              </div>
+
+              <!-- Prepayment Comparison Card -->
+              <div class="adv-result-box" id="prepay-box" hidden>
+                <div class="adv-box-head">
+                  <h3>提前还款对比</h3>
+                  <span id="prepay-sub-badge"></span>
+                </div>
+                <div id="prepay-error" class="notice warning" hidden></div>
+                <div class="prepay-grid" id="prepay-grid"></div>
+                <p class="hint" id="prepay-cash-note"></p>
+              </div>
+
+              <div class="chart-heading">
+                <h3>未来 3 年，现金怎么变</h3>
+                <span id="chart-probe">移动鼠标或点击曲线查看某月余额（万元）</span>
+              </div>
+              <div class="chart-wrap">
+                <svg id="chart" viewBox="0 0 580 215" role="img" aria-label="正常、收入下降和零收入情景下的36个月现金变化"></svg>
+              </div>
+              <div class="chart-legend">
+                <span>● 正常收入</span>
+                <span>● <i id="drop-label">收入下降</i></span>
+                <span>● 零收入</span>
+                <span class="legend-event" id="legend-event" hidden>■ 阶段收支变化期</span>
+              </div>
+              <div id="scenario-notes"></div>
+              <p class="hint">从提取到账前现金起算，房贷按还款表逐月扣除。除阶段事件设置外其余收支不变、投资收益为 0。</p>
+
+              <!-- Action Toolbar -->
+              <div class="action-grid">
+                <div class="pk-save-row">
+                  <input id="pk-name" type="text" maxlength="20" placeholder="给这套房起个名字（如：次新300万）">
+                  <button class="button btn-compact" id="save-pk" type="button">存为对比方案</button>
+                </div>
+                <div class="action-buttons">
+                  <button class="button" id="export-card" type="button">生成讨论卡片 (PNG)</button>
+                  <button class="button button-secondary" id="copy-ai" type="button">复制给 AI 深度分析</button>
+                </div>
+                <div class="action-sub-links">
+                  <button class="text-button" id="copy-share" type="button">复制带参数分享链接</button>
+                  <button class="text-button" id="export" type="button">下载文字摘要 (.txt)</button>
+                </div>
+                <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 2: Reverse Budget Calculator -->
+      <div id="panel-budget" hidden>
+        <p class="muted">先定下「手里现金 + 现金底线 + 能扛住的每月自掏上限」，反推你真正买得起的看房总价区间，不被中介带节奏。</p>
+        <div class="calculator budget-grid">
+          <form id="budget-form" novalidate>
+            <fieldset>
+              <legend><b>A</b> 你的财务底线</legend>
+              <div class="fields">
+                <label>已到账可用现金 <span>万元</span><input id="b-cash" type="number" min="0" step="5" value="150"></label>
+                <label>预留装修家具家电 <span>万元</span><input id="b-renovation" type="number" min="0" step="1" value="20"></label>
+                <label>想死守的现金底线 <span>万元</span><input id="b-reserve" type="number" min="0" step="5" value="20"></label>
+                <label>每月最多愿自掏 <span>元 / 月</span><input id="b-maxOut" type="number" min="0" step="500" value="8000"></label>
+                <label class="wide">每月公积金可冲还 <span>元 / 月</span><input id="b-offset" type="number" min="0" step="100" value="2500"></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend><b>B</b> 贷款与交易条件</legend>
+              <div class="fields">
+                <label>贷款类型<select id="b-type"><option value="mixed">组合贷款</option><option value="bank">商业贷款</option><option value="fund">公积金贷款</option></select></label>
+                <label>还款方式<select id="b-method"><option value="annuity">等额本息</option><option value="principal">等额本金</option></select></label>
+                <label>公积金可贷额度 <span>万元</span><input id="b-fund" type="number" min="0" step="5" value="100"></label>
+                <label>贷款期限 <span>年</span><input id="b-years" type="number" min="1" max="50" step="1" value="30"></label>
+                <label>商贷年利率 <span>%</span><input id="b-bankRate" type="number" min="0" max="100" step="0.01" value="3.1"></label>
+                <label>公积金年利率 <span>%</span><input id="b-fundRate" type="number" min="0" max="100" step="0.01" value="2.6"></label>
+                <label>最低首付比例 <span>%</span><input id="b-minDown" type="number" min="0" max="100" step="5" value="15"></label>
+                <label>预计交易税费比例 <span>%</span><input id="b-feesPct" type="number" min="0" max="20" step="0.5" value="2"></label>
+              </div>
+            </fieldset>
+          </form>
+
+          <div class="results">
+            <div id="budget-error" class="notice warning" hidden></div>
+            <div id="budget-output">
+              <div class="result-top">
+                <span>反推可看房屋总价上限</span>
+                <span class="badge" id="budget-limit-badge">瓶颈分析</span>
+              </div>
+              <p class="payment"><span id="budget-max-price"></span><small>万元</small></p>
+              <p class="muted" id="budget-limit-text"></p>
+              <div class="stats">
+                <div><span>建议首付</span><strong id="budget-down"></strong></div>
+                <div><span>可贷总额</span><strong id="budget-loan"></strong></div>
+                <div><span>银行总月供</span><strong id="budget-pay"></strong></div>
+                <div><span>买后剩余现金</span><strong id="budget-rem"></strong></div>
+              </div>
+              <h3 style="margin:20px 0 12px;">三档看房预算参考</h3>
+              <div class="budget-tiers" id="budget-tiers"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Multi-property PK Section -->
+    <section id="pk-board" class="comparison">
+      <div class="section-title">
+        <div>
+          <p class="eyebrow">SIDE BY SIDE · SAVED LOCALLY</p>
+          <h2>多套房同屏 PK 台</h2>
+        </div>
+        <div class="title-actions">
+          <button class="text-button" id="pk-demo" type="button">载入 3 套房示例对比</button>
+          <button class="text-button" id="pk-clear" type="button">清空方案</button>
+        </div>
+      </div>
+      <p class="muted">在上方算好一套房后点「存为对比方案」（最多保存 3 套在当前浏览器），直接横向比较总价、自掏月供、买后现金与收入减半抗风险月数。</p>
+      <div id="pk-empty" class="pk-empty">还没有保存对比方案。你可以在上方修改条件后点「存为对比方案」，或者先点右上角「载入 3 套房示例对比」体验效果。</div>
+      <div id="pk-grid" class="compare-grid" hidden></div>
+    </section>
+
+    <section class="comparison">
+      <div class="section-title">
+        <div>
+          <p class="eyebrow">A LITTLE MORE ROOM</p>
+          <h2>同套房：多付 10 万首付，换来了什么？</h2>
+        </div>
+      </div>
+      <p class="muted">在当前首付上下各调整 10 万元。公积金贷款优先保留，剩余部分由商业贷款补足；纯公积金模式需另核可贷额度。</p>
+      <div id="compare" class="compare-grid"></div>
+      <p class="hint">候选金额仅供比较，不代表银行允许的首付比例。减少月供和保留现金，各有取舍。</p>
+    </section>
+
+    <section id="why" class="why">
+      <p class="eyebrow">算清房子，也算清生活</p>
+      <h2>月供之外，<br><span>还有你的每一天。</span></h2>
+      <div class="stories">
+        <article>
+          <span>01 / 留一点余地</span>
+          <h3>首付不是越多越好。</h3>
+          <p>把交易税费、装修、计划提取时间差和卖旧房降价风险算进去，看看签约那一刻手里真正剩下多少现金。</p>
+        </article>
+        <article>
+          <span>02 / 换个条件再看</span>
+          <h3>生活会变，账也要重算。</h3>
+          <p>模拟产休停薪、子女入学、收入下滑和提前还款。看清哪几个月最脆弱，提前留出缓冲垫。</p>
+        </article>
+        <article>
+          <span>03 / 一起做决定</span>
+          <h3>数字清楚了，才好商量。</h3>
+          <p>一键生成家庭讨论卡片图，或者把刚算完的数字直接复制给 AI，把学区、通勤和职业稳定性放进同一个框架里权衡。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="agent" class="agent">
+      <div>
+        <p class="eyebrow">不止一笔房贷</p>
+        <h2>问题复杂一点？<br>让 AI 帮你一起梳理。</h2>
+        <p>如果你正在用豆包 / DeepSeek / ChatGPT，上方算完可直接点<strong>「复制给 AI 深度分析」</strong>；如果你使用支持 Skill 的 AI Agent（如 Antigravity / Claude Code / Codex），也可以一键安装配套的家庭重大决策规划助手。</p>
+        <button class="button" id="copy" type="button">复制 Agent Skill 安装指令</button>
+        <p id="copy-status" role="status"></p>
+        <a href="https://github.com/bxfzzti/family-freedom-planner/blob/main/INSTALL_PROMPT.md" target="_blank" rel="noopener">查看完整安装说明 ↗</a>
+      </div>
+      <blockquote>
+        “38 岁，两个孩子，想换离公司近一点的房子，<br>但担心 40 岁后收入不稳定。<br>首付应该多付一点，还是多留现金？”
+        <footer>从一个真实处境出发。复用已有数字，每轮最多追问三个关键项，做条件化判断而非一刀切建议。</footer>
+      </blockquote>
+    </section>
+
+    <section class="faq">
+      <h2>你可能还想知道</h2>
+      <details>
+        <summary>计算结果意味着“可以买”吗？</summary>
+        <p>这里只计算给定条件下的贷款、税费估算和现金流，不自动推荐买卖。利率、可贷额度、首付比例及税费应以实际审批和当地规则为准。</p>
+      </details>
+      <details>
+        <summary>会上传或收集我的家庭财务数据吗？</summary>
+        <p>不会。本网站没有账号、统计追踪或后端存储。草稿与对比方案只保存在你当前浏览器的本地存储（localStorage）中，可随时点「恢复示例 / 清空」清除。</p>
+      </details>
+      <details>
+        <summary>提前还款和卖旧买新是怎么算的？</summary>
+        <p>提前还款默认优先扣减利率更高的商贷本金，超出部分再扣减公积金本金，并同时计算「缩短年限」与「减少月供」的利息节省；卖旧买新会分别列出旧房原估值、降价 5%、降价 10% 时的净得款与买后现金。</p>
+      </details>
+      <details>
+        <summary>收费吗？源码开源吗？</summary>
+        <p>网站与配套 Skill 全部免费、开源，采用 Apache-2.0 协议。网页与微信小程序核心算法同源维护于 GitHub。</p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>⌂ 买房小账本 · <a href="https://home.dayai.vip">home.dayai.vip</a></span>
+    <div class="footer-links">
+      <a href="https://net.dayai.vip" target="_blank" rel="noopener">NetDoctor 网络排障</a>
+      <a href="https://bxfzzti.github.io" target="_blank" rel="noopener">更多工具</a>
+      <a href="https://github.com/bxfzzti/family-freedom-planner" target="_blank" rel="noopener">开源于 GitHub ↗</a>
+    </div>
+  </footer>
+
+  <!-- Mobile sticky quick readout bar -->
+  <div class="mobile-bar" id="mobile-bar" hidden>
+    <div class="mobile-bar-metrics">
+      <div><small>银行月供</small><b id="mb-monthly">-</b></div>
+      <div><small>自掏</small><b id="mb-out">-</b></div>
+      <div><small>买后现金</small><b id="mb-rem">-</b></div>
+    </div>
+    <a class="mobile-bar-cta" href="#results-panel">看详情 ↓</a>
+  </div>
+
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
