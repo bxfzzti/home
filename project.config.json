@@ -1,10 +1,10 @@
 {
-  "description": "买房小账本微信小程序工程配置",
+  "description": "房贷现金流计算器微信小程序工程配置",
   "miniprogramRoot": "miniprogram/",
   "compileType": "miniprogram",
   "libVersion": "3.4.0",
   "appid": "touristappid",
-  "projectname": "family-freedom-planner",
+  "projectname": "mortgage-cashflow",
   "setting": {
     "urlCheck": true,
     "es6": true,

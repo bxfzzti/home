@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
+  APP_NAME,
   loan,
   calculate,
   buildViewModel,
   buildSummaryText,
+  buildAiSkillPrompt,
   formatWan,
   formatYuan,
   encodeShareQuery,
@@ -108,36 +110,101 @@ test('formatting helpers are deterministic without Intl', () => {
   assert.equal(formatYuan(8326.4), '8,326');
   assert.equal(formatYuan(-1200.6), '-1,201');
   assert.equal(formatWan(240000), '24 万');
-  assert.equal(formatWan(1025600), '102.56 万');
+  assert.equal(formatWan(1025600, 2), '102.56 万');
   assert.equal(formatWan(-360000), '-36 万');
 });
 
-test('share query round-trip restores scenario', () => {
-  const custom = { ...DEFAULT_INPUT, price: 420, down: 140, type: 'bank', method: 'principal' };
+test('reserve-to-down linkage clamps down payment to safe maximum', () => {
+  const unlocked = buildViewModel({ ...DEFAULT_INPUT, cash: 150, extra: 26, down: 100, reserve: 40, lockReserveToDown: false });
+  assert.equal(unlocked.result.safeMaxDown, 84);
+  assert.equal(unlocked.result.overSafeDown, 16);
+  assert.equal(unlocked.display.showAlignDown, true);
+
+  const locked = buildViewModel({ ...DEFAULT_INPUT, cash: 150, extra: 26, down: 100, reserve: 40, lockReserveToDown: true });
+  assert.equal(locked.input.down, 84);
+  assert.equal(locked.result.remaining, 400000);
+  assert.equal(locked.display.showAlignDown, false);
+});
+
+test('modular risk shocks and risk clustering trigger accurately', () => {
+  const vm = buildViewModel({
+    ...DEFAULT_INPUT,
+    careerOn: true,
+    careerMode: 'spouse0',
+    careerMonth: 6,
+    eduOn: true,
+    eduTier: 0.35,
+    eduKids: 2,
+    eduMonth: 12,
+    oneOffOn: true,
+    oneOffAmt: 10,
+    oneOffMonth: 12,
+    rateOn: true,
+    rateHike: 0.5,
+  });
+  assert.equal(vm.ok, true);
+  assert.equal(vm.result.hasCollision, true);
+  assert.ok(vm.display.collisionText.includes('风险扎堆提醒'));
+  assert.equal(vm.display.checkup[3].label, '教育预算承受度');
+  assert.notEqual(vm.display.checkup[3].level, '未开启');
+});
+
+test('AI prompt packs current numbers and omits URL on miniprogram', () => {
+  const vm = buildViewModel(DEFAULT_INPUT);
+  const webPrompt = buildAiSkillPrompt(DEFAULT_INPUT, vm, { platform: 'web' });
+  const mpPrompt = buildAiSkillPrompt(DEFAULT_INPUT, vm, { platform: 'miniprogram' });
+  assert.ok(webPrompt.includes('github.com/bxfzzti/mortgage-cashflow'));
+  assert.ok(!mpPrompt.includes('http://') && !mpPrompt.includes('https://') && !mpPrompt.includes('github.com'));
+  assert.ok(mpPrompt.includes('房屋总价：300 万元'));
+  assert.equal(APP_NAME, '房贷现金流计算器');
+});
+
+test('share query round-trip restores full v7 scenario', () => {
+  const custom = {
+    ...DEFAULT_INPUT,
+    price: 420,
+    down: 140,
+    type: 'bank',
+    method: 'principal',
+    eduOn: true,
+    eduTier: 0.8,
+    eduKids: 2,
+    oneOffOn: true,
+    oneOffAmt: 20,
+  };
   const qs = encodeShareQuery(custom);
   const decoded = decodeShareQuery(qs);
   assert.equal(Number(decoded.price), 420);
   assert.equal(Number(decoded.down), 140);
   assert.equal(decoded.type, 'bank');
   assert.equal(decoded.method, 'principal');
+  assert.equal(decoded.eduOn, true);
+  assert.equal(Number(decoded.eduTier), 0.8);
+  assert.equal(Number(decoded.eduKids), 2);
+  assert.equal(decoded.oneOffOn, true);
+  assert.equal(Number(decoded.oneOffAmt), 20);
 });
 
-test('web and miniprogram cores produce identical view models', () => {
+test('web and miniprogram cores produce identical v7 view models and summaries', () => {
   for (const scenario of [
     DEFAULT_INPUT,
-    { ...DEFAULT_INPUT, type: 'bank', method: 'principal', down: 80 },
-    { ...DEFAULT_INPUT, type: 'fund', price: 150, down: 50 },
-    { ...DEFAULT_INPUT, cash: 90 },
+    { ...DEFAULT_INPUT, type: 'bank', method: 'principal', down: 80, reserve: 40, lockReserveToDown: true },
+    { ...DEFAULT_INPUT, type: 'fund', price: 150, down: 50, eduOn: true, eduTier: 0.35, eduKids: 2 },
+    { ...DEFAULT_INPUT, cash: 90, oneOffOn: true, oneOffAmt: 10, rateOn: true, rateHike: 1.0 },
     { ...DEFAULT_INPUT, price: '' },
   ]) {
     const webVm = buildViewModel(scenario);
     const mpVm = mpCore.buildViewModel(scenario);
     assert.deepEqual(webVm, mpVm);
     if (webVm.ok) {
-      const ts = '2026/11/24 21:00:00';
+      const ts = '2026/12/02 00:20:00';
       assert.equal(
-        buildSummaryText(webVm.input, webVm.result, { platform: 'miniprogram', timestamp: ts }),
-        mpCore.buildSummaryText(mpVm.input, mpVm.result, { platform: 'miniprogram', timestamp: ts })
+        buildSummaryText(webVm.input, webVm, { platform: 'miniprogram', timestamp: ts }),
+        mpCore.buildSummaryText(mpVm.input, mpVm, { platform: 'miniprogram', timestamp: ts })
+      );
+      assert.equal(
+        buildAiSkillPrompt(webVm.input, webVm, { platform: 'miniprogram' }),
+        mpCore.buildAiSkillPrompt(mpVm.input, mpVm, { platform: 'miniprogram' })
       );
     }
   }

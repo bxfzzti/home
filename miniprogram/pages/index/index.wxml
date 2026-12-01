@@ -1,568 +1,457 @@
 <view class="page">
-  <!-- 顶部标题与模式切换 -->
-  <view class="header-card">
-    <view class="brand-row">
-      <view class="brand-dot"></view>
-      <text class="brand-name">买房小账本 · 算清房子，也算清生活</text>
+  <!-- Sticky live summary bar -->
+  <view class="sticky-bar">
+    <view class="sticky-metrics" wx:if="{{vm.ok}}">
+      <text class="sticky-item">月供 <text class="sticky-strong">{{vm.display.monthlyText}}元</text></text>
+      <text class="sticky-sep">|</text>
+      <text class="sticky-item">首付 <text class="sticky-strong">{{form.down}}万</text></text>
+      <text class="sticky-sep">|</text>
+      <text class="sticky-item">余钱 <text class="sticky-strong st-{{vm.display.remainingState}}">{{vm.display.remainingText}}</text></text>
     </view>
-    <view class="mode-tabs">
-      <view
-        class="mode-tab {{mode === 'ledger' ? 'mode-tab-active' : ''}}"
-        data-mode="ledger"
-        bindtap="onSwitchMode"
-      >算这套房</view>
-      <view
-        class="mode-tab {{mode === 'budget' ? 'mode-tab-active' : ''}}"
-        data-mode="budget"
-        bindtap="onSwitchMode"
-      >反推看房预算</view>
-    </view>
-    <view class="sticky-metrics" wx:if="{{mode === 'ledger' && vm && vm.ok}}">
-      <view class="sm-item">
-        <text class="sm-label">首月实掏</text>
-        <text class="sm-val">{{vm.advanced.hasOffset ? vm.ui.outOfPocketText : vm.ui.firstPayText}}</text>
-      </view>
-      <view class="sm-divider"></view>
-      <view class="sm-item">
-        <text class="sm-label">购房后现金</text>
-        <text class="sm-val {{vm.ui.remainingSafe ? 'sm-emerald' : ''}}">{{vm.ui.remainingText}}</text>
-      </view>
-      <view class="sm-divider"></view>
-      <view class="sm-item">
-        <text class="sm-label">零收入扛底线</text>
-        <text class="sm-val">{{vm.ui.zeroBreachText}}</text>
-      </view>
-    </view>
+    <text class="risk-pill risk-{{vm.display.risk}}" wx:if="{{vm.ok}}">{{vm.display.riskText}}</text>
+    <text class="sticky-err" wx:else>{{vm.error}}</text>
   </view>
 
-  <!-- 分享提示条 -->
-  <view class="banner" wx:if="{{shareBanner}}">
-    <text class="banner-text">当前展示好友分享的买房方案，可随时微调参数。</text>
-    <text class="banner-action" wx:if="{{hasSavedDraft}}" bindtap="onRestoreDraft">恢复草稿</text>
-  </view>
-
-  <!-- 模式一：算这套房 -->
-  <block wx:if="{{mode === 'ledger'}}">
-    <!-- 01 购房现金与总价 -->
-    <view class="card">
-      <view class="card-title-row">
-        <text class="step-badge">01</text>
-        <text class="card-title">房子总价与手头现金</text>
-      </view>
-      <view class="form-grid">
-        <view class="field">
-          <text class="label">房屋总价（万元）</text>
-          <input class="input" type="digit" value="{{form.price}}" data-field="price" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">首付金额（万元）</text>
-          <input class="input" type="digit" value="{{form.down}}" data-field="down" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <view class="label-row">
-            <text class="label">税费中介（万元）</text>
-            <text class="link-btn" data-key="tax" bindtap="onToggleSection">{{sections.tax ? '收起估算' : '帮我估算'}}</text>
-          </view>
-          <input class="input" type="digit" value="{{form.fees}}" data-field="fees" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">装修预算（万元）</text>
-          <input class="input" type="digit" value="{{form.renovation}}" data-field="renovation" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">已到账现金（万元）</text>
-          <input class="input" type="digit" value="{{form.cash}}" data-field="cash" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">现金底线留存（万元）</text>
-          <input class="input" type="digit" value="{{form.reserve}}" data-field="reserve" bindinput="onFieldInput" />
-        </view>
-      </view>
-
-      <!-- 税费速算抽屉 -->
-      <view class="drawer" wx:if="{{sections.tax}}">
-        <view class="drawer-row">
-          <text class="drawer-label">购房套数</text>
-          <view class="pill-group">
-            <view class="pill {{taxForm.isFirstHome ? 'pill-active' : ''}}" data-field="isFirstHome" data-value="true" bindtap="onTaxToggle">首套</view>
-            <view class="pill {{!taxForm.isFirstHome ? 'pill-active' : ''}}" data-field="isFirstHome" data-value="false" bindtap="onTaxToggle">二套</view>
-          </view>
-        </view>
-        <view class="drawer-row">
-          <text class="drawer-label">建筑面积</text>
-          <view class="pill-group">
-            <view class="pill {{!taxForm.isOver140 ? 'pill-active' : ''}}" data-field="isOver140" data-value="false" bindtap="onTaxToggle">≤140㎡ (1%)</view>
-            <view class="pill {{taxForm.isOver140 ? 'pill-active' : ''}}" data-field="isOver140" data-value="true" bindtap="onTaxToggle">&gt;140㎡</view>
-          </view>
-        </view>
-        <view class="form-grid">
-          <view class="field">
-            <text class="label">中介费率（%）</text>
-            <input class="input" type="digit" value="{{taxForm.agentPct}}" data-field="agentPct" bindinput="onTaxInput" />
-          </view>
-          <view class="field">
-            <text class="label">杂费评估（万元）</text>
-            <input class="input" type="digit" value="{{taxForm.miscWan}}" data-field="miscWan" bindinput="onTaxInput" />
-          </view>
-        </view>
-        <view class="drawer-footer">
-          <text class="drawer-sum">契税 {{taxPreview.deedTaxWan}}万 + 中介 {{taxPreview.agentFeeWan}}万 + 杂费 {{taxPreview.miscWan}}万 = 约 {{taxPreview.totalWan}} 万</text>
-          <button class="mini-btn" bindtap="onApplyTax">填入税费</button>
-        </view>
-      </view>
+  <view class="container">
+    <!-- Shared notice -->
+    <view class="share-banner" wx:if="{{isSharedView}}">
+      <text class="share-text">已加载好友分享的测算方案</text>
+      <text class="share-action" bindtap="onRestoreDraft">回到我的草稿</text>
     </view>
 
-    <!-- 02 贷款与月供 -->
-    <view class="card">
-      <view class="card-title-row">
-        <text class="step-badge">02</text>
-        <text class="card-title">贷款方式与利率</text>
-      </view>
-      <view class="field">
-        <text class="label">贷款类型</text>
-        <view class="pill-group">
-          <view
-            wx:for="{{loanTypes}}"
-            wx:key="value"
-            class="pill {{form.type === item.value ? 'pill-active' : ''}}"
-            data-field="type"
-            data-value="{{item.value}}"
-            bindtap="onSelectOption"
-          >{{item.label}}</view>
-        </view>
-      </view>
-      <view class="field" style="margin-top: 16rpx;">
-        <text class="label">还款方式</text>
-        <view class="pill-group">
-          <view
-            wx:for="{{repayMethods}}"
-            wx:key="value"
-            class="pill {{form.method === item.value ? 'pill-active' : ''}}"
-            data-field="method"
-            data-value="{{item.value}}"
-            bindtap="onSelectOption"
-          >{{item.label}}</view>
-        </view>
-      </view>
-      <view class="form-grid" style="margin-top: 16rpx;">
-        <view class="field">
-          <text class="label">贷款年限（年）</text>
-          <input class="input" type="number" value="{{form.years}}" data-field="years" bindinput="onFieldInput" />
-        </view>
-        <view class="field" wx:if="{{form.type === 'mixed'}}">
-          <text class="label">公积金贷款（万元）</text>
-          <input class="input" type="digit" value="{{form.fund}}" data-field="fund" bindinput="onFieldInput" />
-        </view>
-        <view class="field" wx:if="{{form.type !== 'fund'}}">
-          <text class="label">商贷利率（%）</text>
-          <input class="input" type="digit" value="{{form.bankRate}}" data-field="bankRate" bindinput="onFieldInput" />
-        </view>
-        <view class="field" wx:if="{{form.type !== 'bank'}}">
-          <text class="label">公积金利率（%）</text>
-          <input class="input" type="digit" value="{{form.fundRate}}" data-field="fundRate" bindinput="onFieldInput" />
-        </view>
-      </view>
+    <!-- Error banner -->
+    <view class="error-card" wx:if="{{!vm.ok}}">
+      <text>{{vm.error}}</text>
     </view>
 
-    <!-- 03 家庭月收支 -->
-    <view class="card">
-      <view class="card-title-row">
-        <text class="step-badge">03</text>
-        <text class="card-title">家庭日常收支与压测假设</text>
-      </view>
-      <view class="form-grid">
-        <view class="field">
-          <text class="label">税后月收入（万元）</text>
-          <input class="input" type="digit" value="{{form.income}}" data-field="income" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">除房贷外月支出（万元）</text>
-          <input class="input" type="digit" value="{{form.expenses}}" data-field="expenses" bindinput="onFieldInput" />
-        </view>
-        <view class="field">
-          <text class="label">降薪压测幅度（%）</text>
-          <input class="input" type="digit" value="{{form.drop}}" data-field="drop" bindinput="onFieldInput" />
-        </view>
-      </view>
-    </view>
-
-    <!-- 进阶折叠场景 -->
-    <view class="card">
-      <view class="card-title-row">
-        <text class="step-badge">+</text>
-        <text class="card-title">进阶算账场景（按需展开）</text>
+    <!-- MODULE 1: CLEAN MONTHLY PAYMENT FIRST -->
+    <view class="dark-card">
+      <view class="row-between">
+        <text class="muted-label">{{vm.ok ? vm.display.payLabel : '每月还款'}}</text>
+        <text class="reset-link" bindtap="onReset">恢复示例 ↺</text>
       </view>
 
-      <!-- A. 公积金双视角 -->
-      <view class="acc-item">
-        <view class="acc-head" data-key="fund" bindtap="onToggleSection">
-          <text class="acc-title">公积金月冲与提取时间差</text>
-          <text class="acc-arrow">{{sections.fund ? '收起 ▲' : '展开 ▼'}}</text>
+      <view class="hero-row" wx:if="{{vm.ok}}">
+        <text class="hero-num">{{vm.display.monthlyText}}</text>
+        <text class="hero-unit">元 / 月</text>
+      </view>
+      <text class="hero-desc" wx:if="{{vm.ok}}">{{vm.display.heroSub}}</text>
+
+      <view class="ratio-wrap" wx:if="{{vm.ok}}">
+        <view class="row-between small-muted">
+          <text>{{vm.display.totalLoanText}}</text>
+          <text>{{vm.display.interestText}}</text>
         </view>
-        <view class="acc-body" wx:if="{{sections.fund}}">
-          <view class="form-grid">
-            <view class="field">
-              <text class="label">双边月缴存冲还（元/月）</text>
-              <input class="input" type="digit" value="{{form.fundMonthlyOffset}}" data-field="fundMonthlyOffset" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">买后待提取公积金（万元）</text>
-              <input class="input" type="digit" value="{{form.pendingFundWithdraw}}" data-field="pendingFundWithdraw" bindinput="onFieldInput" />
-            </view>
-          </view>
+        <view class="progress-track">
+          <view class="bar-p" style="width:{{vm.display.principalPct}}%;"></view>
+          <view class="bar-i" style="width:{{vm.display.interestPct}}%;"></view>
         </view>
       </view>
 
-      <!-- B. 卖旧买新 -->
-      <view class="acc-item">
-        <view class="acc-head" data-key="tradeIn" bindtap="onToggleSection">
-          <text class="acc-title">卖旧买新置换回款（0%/-5%/-10%压测）</text>
-          <text class="acc-arrow">{{sections.tradeIn ? '收起 ▲' : '展开 ▼'}}</text>
+      <!-- 2 Core Sliders -->
+      <view class="slider-block">
+        <view class="row-between">
+          <text class="field-title">房屋总价</text>
+          <view class="inline-wrap">
+            <input class="inline-val" type="digit" value="{{form.price}}" data-field="price" bindinput="onFieldInput" />
+            <text class="unit-muted">万</text>
+          </view>
         </view>
-        <view class="acc-body" wx:if="{{sections.tradeIn}}">
-          <view class="switch-row">
-            <text class="label">启用卖旧买新模式</text>
-            <switch checked="{{form.tradeInEnabled}}" data-field="tradeInEnabled" bindchange="onSwitchChange" color="#2563eb" />
+        <slider
+          min="80"
+          max="800"
+          step="5"
+          value="{{sliderPrice}}"
+          activeColor="#2997ff"
+          backgroundColor="#2c2c2e"
+          block-size="20"
+          bindchanging="onPriceSlide"
+          bindchange="onPriceSlide"
+        />
+      </view>
+
+      <view class="slider-block">
+        <view class="row-between">
+          <text class="field-title">首付金额</text>
+          <view class="inline-wrap">
+            <input class="inline-val narrow" type="digit" value="{{form.down}}" data-field="down" bindinput="onFieldInput" />
+            <text class="accent-pct">万 ({{vm.ok ? vm.display.downPct : 0}}%)</text>
           </view>
-          <view class="form-grid" wx:if="{{form.tradeInEnabled}}">
-            <view class="field">
-              <text class="label">旧房挂牌估价（万元）</text>
-              <input class="input" type="digit" value="{{form.oldHomeValue}}" data-field="oldHomeValue" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">旧房未还清贷款（万元）</text>
-              <input class="input" type="digit" value="{{form.oldHomeLoan}}" data-field="oldHomeLoan" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">卖房交易杂费（万元）</text>
-              <input class="input" type="digit" value="{{form.oldHomeSellFee}}" data-field="oldHomeSellFee" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">基准降价预期（%）</text>
-              <input class="input" type="digit" value="{{form.oldHomeDiscount}}" data-field="oldHomeDiscount" bindinput="onFieldInput" />
-            </view>
+        </view>
+        <slider
+          min="0"
+          max="{{sliderDownMax}}"
+          step="5"
+          value="{{sliderDown}}"
+          activeColor="#2997ff"
+          backgroundColor="#2c2c2e"
+          block-size="20"
+          bindchanging="onDownSlide"
+          bindchange="onDownSlide"
+        />
+        <view class="row-between wrap-row">
+          <view class="chip-row">
+            <text
+              wx:for="{{downRatios}}"
+              wx:key="value"
+              class="m-chip {{vm.ok && (vm.display.downPct >= item.pct - 1 && vm.display.downPct <= item.pct + 1) ? 'active' : ''}}"
+              data-ratio="{{item.value}}"
+              bindtap="onRatioTap"
+            >{{item.label}}</text>
           </view>
+          <text class="small-muted">贷款 <text class="text-white">{{loanWan}} 万</text></text>
         </view>
       </view>
 
-      <!-- C. 人生节点 -->
-      <view class="acc-item">
-        <view class="acc-head" data-key="event" bindtap="onToggleSection">
-          <text class="acc-title">36 个月人生节点（生娃/休假/跳槽）</text>
-          <text class="acc-arrow">{{sections.event ? '收起 ▲' : '展开 ▼'}}</text>
-        </view>
-        <view class="acc-body" wx:if="{{sections.event}}">
-          <view class="switch-row">
-            <text class="label">叠加阶段性收支波动</text>
-            <switch checked="{{form.eventEnabled}}" data-field="eventEnabled" bindchange="onSwitchChange" color="#2563eb" />
+      <!-- Transparent Visible Term, Rates & Loan Scheme -->
+      <view class="divider-top">
+        <view class="grid-3">
+          <view class="input-box">
+            <text class="input-label">贷款年限</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="number" value="{{form.years}}" data-field="years" bindinput="onFieldInput" />
+              <text class="suffix">年</text>
+            </view>
           </view>
-          <view class="form-grid" wx:if="{{form.eventEnabled}}">
-            <view class="field">
-              <text class="label">开始月份（1-36）</text>
-              <input class="input" type="number" value="{{form.eventStartMonth}}" data-field="eventStartMonth" bindinput="onFieldInput" />
+          <view class="input-box {{form.type === 'fund' ? 'is-dim' : ''}}">
+            <text class="input-label">商贷利率</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="digit" value="{{form.bankRate}}" data-field="bankRate" bindinput="onFieldInput" />
+              <text class="suffix">%</text>
             </view>
-            <view class="field">
-              <text class="label">持续月数</text>
-              <input class="input" type="number" value="{{form.eventDurationMonths}}" data-field="eventDurationMonths" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">期间月收入减少（元）</text>
-              <input class="input" type="digit" value="{{form.eventIncomeDrop}}" data-field="eventIncomeDrop" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">期间月支出增加（元）</text>
-              <input class="input" type="digit" value="{{form.eventExpenseAdd}}" data-field="eventExpenseAdd" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">首月一次性花费（万元）</text>
-              <input class="input" type="digit" value="{{form.eventOneTimeCost}}" data-field="eventOneTimeCost" bindinput="onFieldInput" />
+          </view>
+          <view class="input-box {{form.type === 'bank' ? 'is-dim' : ''}}">
+            <text class="input-label">公积金利率</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="digit" value="{{form.fundRate}}" data-field="fundRate" bindinput="onFieldInput" />
+              <text class="suffix">%</text>
             </view>
           </view>
         </view>
-      </view>
 
-      <!-- D. 提前还款 -->
-      <view class="acc-item" style="border-bottom: none;">
-        <view class="acc-head" data-key="prepay" bindtap="onToggleSection">
-          <text class="acc-title">提前还款模拟（缩短年限 vs 减少月供）</text>
-          <text class="acc-arrow">{{sections.prepay ? '收起 ▲' : '展开 ▼'}}</text>
-        </view>
-        <view class="acc-body" wx:if="{{sections.prepay}}">
-          <view class="switch-row">
-            <text class="label">启用提前还款测算</text>
-            <switch checked="{{form.prepayEnabled}}" data-field="prepayEnabled" bindchange="onSwitchChange" color="#2563eb" />
+        <view class="row-between wrap-row seg-gap">
+          <view class="m-seg">
+            <text
+              wx:for="{{loanTypes}}"
+              wx:key="value"
+              class="m-seg-btn {{form.type === item.value ? 'active' : ''}}"
+              data-field="type"
+              data-value="{{item.value}}"
+              bindtap="onSelectOption"
+            >{{item.label}}</text>
           </view>
-          <view class="form-grid" wx:if="{{form.prepayEnabled}}">
-            <view class="field">
-              <text class="label">第几个月提前还（1-36）</text>
-              <input class="input" type="number" value="{{form.prepayMonth}}" data-field="prepayMonth" bindinput="onFieldInput" />
-            </view>
-            <view class="field">
-              <text class="label">提前还款本金（万元）</text>
-              <input class="input" type="digit" value="{{form.prepayAmount}}" data-field="prepayAmount" bindinput="onFieldInput" />
-            </view>
+          <view class="m-seg">
+            <text
+              wx:for="{{repayMethods}}"
+              wx:key="value"
+              class="m-seg-btn {{form.method === item.value ? 'active' : ''}}"
+              data-field="method"
+              data-value="{{item.value}}"
+              bindtap="onSelectOption"
+            >{{item.label}}</text>
+          </view>
+        </view>
+
+        <view class="quota-row" wx:if="{{form.type === 'mixed'}}">
+          <text class="small-muted">其中公积金贷款额度</text>
+          <view class="inline-wrap">
+            <input class="quota-input" type="digit" value="{{form.fund}}" data-field="fund" bindinput="onFieldInput" />
+            <text class="unit-muted">万</text>
           </view>
         </view>
       </view>
     </view>
 
-    <!-- 错误提示 -->
-    <view class="error-card" wx:if="{{vm && !vm.ok}}">
-      <text class="error-text">{{vm.error}}</text>
+    <!-- RESULT-LED BRIDGE CUE -->
+    <view class="bridge-strip" bindtap="onScrollToStress" wx:if="{{vm.ok}}">
+      <view class="bridge-left">
+        <view class="status-dot dot-{{vm.display.risk}}"></view>
+        <view class="bridge-texts">
+          <text class="bridge-title">测一测家庭现金流抗压能力</text>
+          <text class="bridge-sub">{{vm.display.bridgeResult}}</text>
+        </view>
+      </view>
+      <text class="bridge-arrow">↓</text>
     </view>
 
-    <!-- 核心结果展示 -->
-    <view class="card result-card" wx:if="{{vm && vm.ok}}">
-      <view class="hero-verdict">
-        <text class="verdict-title">{{vm.display.paymentTitle}}：{{vm.display.monthlyText}} 元</text>
-        <text class="verdict-sub {{vm.display.cashNoteWarning ? 'kpi-danger' : ''}}">{{vm.display.cashNote}}</text>
+    <!-- MODULE 2: CASHFLOW & STRESS TEST -->
+    <view id="stressModule" class="dark-card">
+      <view class="row-between align-start">
+        <view>
+          <text class="section-h2">家庭现金流压力测试</text>
+          <text class="section-sub">填入现金与月收支，看买房后余钱与抗压能力</text>
+        </view>
+        <text class="risk-pill risk-{{vm.display.risk}}" wx:if="{{vm.ok}}">{{vm.display.riskText}}</text>
       </view>
 
-      <!-- 公积金双视角提示 -->
-      <view class="callout" wx:if="{{vm.advanced.hasOffset || vm.advanced.hasPending}}">
-        <view wx:if="{{vm.advanced.hasOffset}}">
-          <text class="callout-text">银行合同月供 {{vm.ui.firstPayText}}，扣减公积金月冲 {{vm.ui.offsetUsedText}} 后，实际工资卡月均实掏 {{vm.ui.outOfPocketText}}。</text>
+      <!-- 6 Family Baseline Inputs -->
+      <view class="grid-2">
+        <view class="input-box">
+          <text class="input-label">手头可用现金</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.cash}}" data-field="cash" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
         </view>
-        <view wx:if="{{vm.advanced.hasPending}}" style="margin-top: 6rpx;">
-          <text class="callout-text">交割瞬间手头余 {{vm.ui.remainingText}}；待提取公积金 {{vm.input.pendingFundWithdraw}} 万元到账后可恢复至 {{vm.advanced.remainingAfterPendingText}}。</text>
+        <view class="input-box">
+          <view class="row-between">
+            <text class="input-label">税费+装修家具</text>
+            <text class="hint-pct" wx:if="{{vm.ok}}">{{vm.display.extraPctText}}</text>
+          </view>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.extra}}" data-field="extra" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
         </view>
-      </view>
-
-      <!-- 指标网格 -->
-      <view class="kpi-grid">
-        <view class="kpi-box">
-          <text class="kpi-label">前期共需现金</text>
-          <text class="kpi-val">{{vm.ui.downNeedText}}</text>
+        <view class="input-box">
+          <text class="input-label">主收入（税后/月）</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.primaryInc}}" data-field="primaryInc" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
         </view>
-        <view class="kpi-box">
-          <text class="kpi-label">贷款结构</text>
-          <text class="kpi-val">{{vm.ui.totalText}}</text>
+        <view class="input-box">
+          <text class="input-label">伴侣/其他月收入</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.spouseInc}}" data-field="spouseInc" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
         </view>
-        <view class="kpi-box">
-          <text class="kpi-label">{{vm.advanced.hasOffset ? '工资卡实掏月供' : '首月总月供'}}</text>
-          <text class="kpi-val">{{vm.advanced.hasOffset ? vm.ui.outOfPocketText : vm.ui.firstPayText}}</text>
+        <view class="input-box">
+          <text class="input-label">固定月支出（水电煤等）</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.mandatory}}" data-field="mandatory" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
         </view>
-        <view class="kpi-box">
-          <text class="kpi-label">买完手里还剩</text>
-          <text class="kpi-val {{vm.ui.remainingSafe ? 'kpi-safe' : 'kpi-danger'}}">{{vm.ui.remainingText}}</text>
-        </view>
-        <view class="kpi-box">
-          <text class="kpi-label">正常每月结余</text>
-          <text class="kpi-val">{{vm.ui.surplusText}}</text>
-        </view>
-        <view class="kpi-box">
-          <text class="kpi-label">零收入扛过底线</text>
-          <text class="kpi-val">{{vm.ui.zeroBreachText}}</text>
-        </view>
-      </view>
-      <text class="verdict-sub" style="display:block; margin-top: 12rpx;">{{vm.display.loanDetail}} · 全期总利息 {{vm.ui.interestText}}</text>
-
-      <!-- 卖旧买新压测结果 -->
-      <view class="sub-result" wx:if="{{vm.advanced.hasTradeIn}}">
-        <text class="sub-title">卖旧买新折价压测（当前回款 {{vm.advanced.tradeInNetText}}）</text>
-        <view class="stress-list">
-          <view class="stress-row" wx:for="{{vm.ui.tradeInStress}}" wx:key="discount">
-            <text class="stress-tag">{{item.label}}</text>
-            <text class="stress-val">回款 {{item.netProceedsText}}</text>
-            <text class="stress-rem {{item.isDanger ? 'kpi-danger' : 'kpi-safe'}}">买后余 {{item.remainingText}}</text>
+        <view class="input-box">
+          <text class="input-label">日常浮动支出（可省）</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.flex}}" data-field="flex" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
           </view>
         </view>
       </view>
 
-      <!-- 提前还款对比结果 -->
-      <view class="sub-result" wx:if="{{vm.advanced.hasPrepay && vm.ui.prepay}}">
-        <text class="sub-title">第 {{vm.ui.prepay.prepayMonth}} 个月提前还 {{vm.ui.prepay.actualPrepayText}} 对比</text>
-        <view class="prepay-grid">
-          <view class="prepay-box">
-            <text class="pp-head">方案 A · 缩短年限</text>
-            <text class="pp-num">省息 {{vm.ui.prepay.shortenTerm.savedInterestText}}</text>
-            <text class="pp-desc">{{vm.ui.prepay.shortenTerm.bankOnlyShortened ? '商贷缩短' : '缩短'}} {{vm.ui.prepay.shortenTerm.monthsReduced}} 期 · 新月供约 {{vm.ui.prepay.shortenTerm.newMonthlyText}}</text>
+      <!-- Bidirectional Reserve-to-Down Linkage -->
+      <view class="sub-panel">
+        <view class="row-between wrap-row">
+          <view>
+            <text class="panel-title">想留的应急现金底线：<text class="accent-val">{{form.reserve}} 万</text></text>
+            <text class="small-muted block-text" wx:if="{{vm.ok}}">{{vm.display.maxDownHint}}</text>
           </view>
-          <view class="prepay-box">
-            <text class="pp-head">方案 B · 减少月供</text>
-            <text class="pp-num">省息 {{vm.ui.prepay.reducePayment.savedInterestText}}</text>
-            <text class="pp-desc">月减负 {{vm.ui.prepay.reducePayment.monthlyReductionText}} · 新月供 {{vm.ui.prepay.reducePayment.newMonthlyText}}</text>
-          </view>
+          <text class="m-chip {{form.lockReserveToDown ? 'green-active' : ''}}" bindtap="onToggleLockReserve">
+            {{form.lockReserveToDown ? '联动首付：已开' : '联动首付：关'}}
+          </text>
         </view>
-        <text class="pp-warn" wx:if="{{vm.ui.prepay.breachesReserve}}">注意：按基准路径推演，第 {{vm.ui.prepay.prepayMonth}} 月还款后现金将低于留存底线，建议分批或留足备付金。</text>
+        <slider
+          min="0"
+          max="120"
+          step="5"
+          value="{{sliderReserve}}"
+          activeColor="#2997ff"
+          backgroundColor="#2c2c2e"
+          block-size="20"
+          bindchanging="onReserveSlide"
+          bindchange="onReserveSlide"
+        />
+        <view class="align-banner" wx:if="{{vm.ok && vm.display.showAlignDown}}">
+          <text class="align-msg">{{vm.display.alignDownMsg}}</text>
+          <text class="align-btn" bindtap="onAlignDown">{{vm.display.alignDownBtn}}</text>
+        </view>
       </view>
 
-      <!-- 36个月现金流图表 -->
-      <view class="chart-wrap">
-        <view class="chart-head">
-          <text class="sub-title">未来 36 个月手头现金推演</text>
-          <text class="chart-note">虚线 = {{vm.input.reserve}}万底线</text>
+      <!-- 4 Plain-Chinese Metrics -->
+      <view class="grid-2" wx:if="{{vm.ok}}">
+        <view class="kpi-card">
+          <text class="kpi-label">买完后手里还剩</text>
+          <text class="kpi-val st-{{vm.display.remainingState}}">{{vm.display.remainingText}}</text>
+          <text class="kpi-formula">{{vm.display.remainingFormula}}</text>
+        </view>
+        <view class="kpi-card">
+          <text class="kpi-label">完全没收入能撑</text>
+          <text class="kpi-val st-{{vm.display.runwayState}}">{{vm.display.runwayText}}</text>
+          <text class="kpi-formula">{{vm.display.runwayFormula}}</text>
+        </view>
+        <view class="kpi-card">
+          <text class="kpi-label">主收入占全家比例</text>
+          <text class="kpi-val st-{{vm.display.depState}}">{{vm.display.depText}}</text>
+          <text class="kpi-formula">{{vm.display.depFormula}}</text>
+        </view>
+        <view class="kpi-card">
+          <text class="kpi-label">每月还能存下</text>
+          <text class="kpi-val st-{{vm.display.surplusState}}">{{vm.display.surplusText}}</text>
+          <text class="kpi-formula">{{vm.display.surplusFormula}}</text>
+        </view>
+      </view>
+
+      <!-- Modular Expandable Risk Scenarios -->
+      <view class="risk-section" wx:if="{{vm.ok}}">
+        <view class="row-between align-start">
+          <view class="risk-header-text">
+            <text class="panel-title block-text">按需点亮常见风险场景（示意测算）</text>
+            <text class="small-muted block-text">此处做常见风险快速示意；更细致推演建议问 AI</text>
+          </view>
+          <text class="link-btn" bindtap="onCopyAiPrompt">带数据问 AI →</text>
+        </view>
+
+        <!-- Card 1: Career -->
+        <view class="risk-card {{form.careerOn ? 'on' : ''}}">
+          <view class="risk-head" data-toggle="careerOn" bindtap="onToggleRisk">
+            <view class="risk-head-info">
+              <text class="risk-name">降薪 / 一方全职或失业</text>
+              <text class="small-muted block-text">{{vm.display.careerSub}}</text>
+            </view>
+            <view class="mini-switch"></view>
+          </view>
+          <view class="risk-body" wx:if="{{form.careerOn}}">
+            <view class="chip-row">
+              <text class="small-muted">幅度：</text>
+              <text class="m-chip {{form.careerMode === 'drop40' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop40" bindtap="onSelectOption">主降40%</text>
+              <text class="m-chip {{form.careerMode === 'drop60' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop60" bindtap="onSelectOption">主降60%</text>
+              <text class="m-chip {{form.careerMode === 'spouse0' ? 'amber-active' : ''}}" data-field="careerMode" data-value="spouse0" bindtap="onSelectOption">一方归零</text>
+            </view>
+            <view class="chip-row">
+              <text class="small-muted">时间：</text>
+              <text class="m-chip {{form.careerMonth == 1 ? 'amber-active' : ''}}" data-field="careerMonth" data-value="1" bindtap="onSelectOption">买后即起</text>
+              <text class="m-chip {{form.careerMonth == 6 ? 'amber-active' : ''}}" data-field="careerMonth" data-value="6" bindtap="onSelectOption">第6月</text>
+              <text class="m-chip {{form.careerMonth == 12 ? 'amber-active' : ''}}" data-field="careerMonth" data-value="12" bindtap="onSelectOption">第12月</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- Card 2: Education -->
+        <view class="risk-card {{form.eduOn ? 'on' : ''}}">
+          <view class="risk-head" data-toggle="eduOn" bindtap="onToggleRisk">
+            <view class="risk-head-info">
+              <text class="risk-name">孩子教育投入（三档参考）</text>
+              <text class="small-muted block-text">{{vm.display.eduSub}}</text>
+            </view>
+            <view class="mini-switch"></view>
+          </view>
+          <view class="risk-body" wx:if="{{form.eduOn}}">
+            <view class="chip-row">
+              <text class="small-muted">档位：</text>
+              <text class="m-chip {{form.eduTier == 0.15 ? 'amber-active' : ''}}" data-field="eduTier" data-value="0.15" bindtap="onSelectOption">公办0.15万</text>
+              <text class="m-chip {{form.eduTier == 0.35 ? 'amber-active' : ''}}" data-field="eduTier" data-value="0.35" bindtap="onSelectOption">兴趣0.35万</text>
+              <text class="m-chip {{form.eduTier == 0.8 ? 'amber-active' : ''}}" data-field="eduTier" data-value="0.8" bindtap="onSelectOption">民办0.8万</text>
+            </view>
+            <view class="chip-row">
+              <text class="small-muted">孩子：</text>
+              <text class="m-chip {{form.eduKids == 1 ? 'amber-active' : ''}}" data-field="eduKids" data-value="1" bindtap="onSelectOption">1孩</text>
+              <text class="m-chip {{form.eduKids == 2 ? 'amber-active' : ''}}" data-field="eduKids" data-value="2" bindtap="onSelectOption">2孩</text>
+              <text class="small-muted">起始：</text>
+              <text class="m-chip {{form.eduMonth == 1 ? 'amber-active' : ''}}" data-field="eduMonth" data-value="1" bindtap="onSelectOption">现在</text>
+              <text class="m-chip {{form.eduMonth == 12 ? 'amber-active' : ''}}" data-field="eduMonth" data-value="12" bindtap="onSelectOption">第12月</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- Card 3: OneOff -->
+        <view class="risk-card {{form.oneOffOn ? 'on' : ''}}">
+          <view class="risk-head" data-toggle="oneOffOn" bindtap="onToggleRisk">
+            <view class="risk-head-info">
+              <text class="risk-name">大额支出 / 父母养老医疗</text>
+              <text class="small-muted block-text">{{vm.display.oneOffSub}}</text>
+            </view>
+            <view class="mini-switch"></view>
+          </view>
+          <view class="risk-body" wx:if="{{form.oneOffOn}}">
+            <view class="chip-row">
+              <text class="small-muted">金额：</text>
+              <text class="m-chip {{form.oneOffAmt == 5 ? 'amber-active' : ''}}" data-field="oneOffAmt" data-value="5" bindtap="onSelectOption">5万</text>
+              <text class="m-chip {{form.oneOffAmt == 10 ? 'amber-active' : ''}}" data-field="oneOffAmt" data-value="10" bindtap="onSelectOption">10万</text>
+              <text class="m-chip {{form.oneOffAmt == 20 ? 'amber-active' : ''}}" data-field="oneOffAmt" data-value="20" bindtap="onSelectOption">20万</text>
+            </view>
+            <view class="chip-row">
+              <text class="small-muted">时间：</text>
+              <text class="m-chip {{form.oneOffMonth == 6 ? 'amber-active' : ''}}" data-field="oneOffMonth" data-value="6" bindtap="onSelectOption">第6月</text>
+              <text class="m-chip {{form.oneOffMonth == 12 ? 'amber-active' : ''}}" data-field="oneOffMonth" data-value="12" bindtap="onSelectOption">第12月</text>
+              <text class="m-chip {{form.oneOffMonth == 24 ? 'amber-active' : ''}}" data-field="oneOffMonth" data-value="24" bindtap="onSelectOption">第24月</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- Card 4: Rate Hike -->
+        <view class="risk-card {{form.rateOn ? 'on' : ''}}">
+          <view class="risk-head" data-toggle="rateOn" bindtap="onToggleRisk">
+            <view class="risk-head-info">
+              <text class="risk-name">房贷利率上浮</text>
+              <text class="small-muted block-text">{{vm.display.rateSub}}</text>
+            </view>
+            <view class="mini-switch"></view>
+          </view>
+          <view class="risk-body" wx:if="{{form.rateOn}}">
+            <view class="chip-row">
+              <text class="small-muted">上浮：</text>
+              <text class="m-chip {{form.rateHike == 0.3 ? 'amber-active' : ''}}" data-field="rateHike" data-value="0.3" bindtap="onSelectOption">+0.3%</text>
+              <text class="m-chip {{form.rateHike == 0.5 ? 'amber-active' : ''}}" data-field="rateHike" data-value="0.5" bindtap="onSelectOption">+0.5%</text>
+              <text class="m-chip {{form.rateHike == 1 ? 'amber-active' : ''}}" data-field="rateHike" data-value="1" bindtap="onSelectOption">+1.0%</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- Risk Clustering Banner -->
+      <view class="collision-banner" wx:if="{{vm.ok && vm.result.hasCollision}}">
+        <text>⚠ {{vm.display.collisionText}}</text>
+      </view>
+
+      <!-- 36-Month Canvas 2D Chart (kept mounted with hidden) -->
+      <view class="chart-panel" hidden="{{!vm.ok}}">
+        <view class="row-between small-muted">
+          <text class="text-white bold-text">未来 36 个月手里现金变化</text>
+          <text>虚线=底线 · 红点=触底</text>
         </view>
         <canvas type="2d" id="cashChart" class="chart-canvas"></canvas>
-        <view class="legend-row">
-          <view class="legend-item" wx:for="{{chartLegend}}" wx:key="key">
-            <view class="legend-dot" style="background: {{item.color}};"></view>
-            <text class="legend-txt">{{item.label}}</text>
-          </view>
-        </view>
-        <view class="scenario-notes">
-          <text class="verdict-sub" wx:for="{{vm.display.scenarioNotes}}" wx:key="label" style="display:block;">{{item.text}}</text>
-        </view>
-      </view>
-
-      <!-- ±10万首付敏感度对比 -->
-      <view class="comp-strip" wx:if="{{vm.comparisons && vm.comparisons.length}}">
-        <text class="sub-title">首付高一点或低一点对比（±10万）</text>
-        <view class="comp-grid">
-          <view class="comp-box {{item.isCurrent ? 'comp-active' : ''}}" wx:for="{{vm.comparisons}}" wx:key="delta">
-            <text class="comp-tag">{{item.eyebrow}}</text>
-            <text class="comp-price">{{item.title}}</text>
-            <block wx:if="{{item.ok}}">
-              <text class="comp-desc" wx:for="{{item.rows}}" wx:for-item="row" wx:key="label">{{row.label}}：{{row.value}}</text>
-              <text class="comp-desc kpi-danger" wx:if="{{item.warning}}">{{item.warning}}</text>
-            </block>
-            <text class="comp-desc kpi-danger" wx:else>{{item.error}}</text>
+        <view class="verdict-list" wx:if="{{vm.ok}}">
+          <view class="verdict-row" wx:for="{{vm.display.scenarioNotes}}" wx:key="label">
+            <text><text style="color:{{item.color}};">●</text> {{item.label}} · 3年后 <text class="text-white">{{item.endingText}}</text></text>
+            <text class="{{item.breachBad ? 'st-bad' : 'st-good'}}">{{item.breachText}}</text>
           </view>
         </view>
       </view>
 
-      <!-- 操作区 -->
-      <view class="actions-grid">
-        <button class="btn-primary" bindtap="onCopySummary">复制给家人对账</button>
-        <button class="btn-secondary" open-type="share">微信转发方案</button>
+      <!-- 4-Dimension Checkup -->
+      <view class="sub-panel" wx:if="{{vm.ok}}">
+        <text class="panel-title">四维抗压体检 & 重算提醒</text>
+        <view class="checkup-list">
+          <view class="row-between" wx:for="{{vm.display.checkup}}" wx:key="label">
+            <text class="small-muted">{{item.label}}</text>
+            <text class="bold-text lvl-{{item.level}}">{{item.level === '未开启' ? '未开启' : item.level + ' · ' + item.detail}}</text>
+          </view>
+        </view>
+        <text class="replan-note">{{vm.display.replanNote}}</text>
       </view>
-      <view class="pk-save-row">
-        <input class="pk-input" placeholder="给当前方案起个名（如：南向三居）" value="{{pkName}}" bindinput="onPkNameInput" />
-        <button class="btn-outline" bindtap="onSavePk">加入对比</button>
-        <button class="btn-text" bindtap="onReset">重置示例</button>
+
+      <!-- Actions -->
+      <view class="action-grid" wx:if="{{vm.ok}}">
+        <button class="btn-white" bindtap="onCopySummary">复制测算摘要</button>
+        <button class="btn-blue" open-type="share">转发给家人</button>
       </view>
     </view>
 
-    <!-- 多套方案 PK 看板 -->
-    <view class="card">
-      <view class="card-title-row" style="justify-content: space-between;">
-        <view style="display:flex;align-items:center;gap:12rpx;">
-          <text class="step-badge">PK</text>
-          <text class="card-title">多套候选房横向对比（最多 3 套）</text>
+    <!-- MODULE 3: AI SKILL PROMPT COPY CARD (ZERO EXTERNAL LINKS) -->
+    <view class="dark-card skill-card" wx:if="{{vm.ok}}">
+      <view class="skill-hairline"></view>
+      <view class="skill-inner">
+        <text class="skill-eyebrow">配套 AI 深度问诊（一键复制提示词）</text>
+        <text class="section-h2">需要跨 3–10 年的复杂推演？带着当前数据直接问 AI</text>
+        <view class="compare-box">
+          <text class="compare-title">当前计算器擅长</text>
+          <text class="small-muted block-text">快速试算月供、买后余钱与常见风险示意，3 秒验算并转发家人。</text>
         </view>
-        <text class="link-btn" bindtap="onLoadDemoPk">载入3套示例</text>
-      </view>
-      <view wx:if="{{pkPlans.length === 0}}" class="empty-pk">
-        <text>暂无收藏方案，可在上方结果区点击“加入对比”，或点右上角载入示例。</text>
-      </view>
-      <view class="pk-list" wx:else>
-        <view class="pk-card" wx:for="{{pkPlans}}" wx:key="id">
-          <view class="pk-card-head">
-            <text class="pk-card-name">{{item.name}}</text>
-            <text class="pk-badge {{item.okStatus ? 'pk-badge-ok' : 'pk-badge-warn'}}">{{item.okStatus ? '安全底线达标' : '需留足缓冲'}}</text>
-          </view>
-          <view class="pk-card-metrics">
-            <text>总价 {{item.priceText}} · 需现金 {{item.downNeedText}}</text>
-            <text>实掏月供 {{item.outPayText}} · 买后余 {{item.remainText}} · 零收入 {{item.zeroText}}</text>
-          </view>
-          <view class="pk-card-ops">
-            <text class="link-btn" data-idx="{{index}}" bindtap="onLoadPk">加载到账本</text>
-            <text class="del-btn" data-idx="{{index}}" bindtap="onDeletePk">删除</text>
-          </view>
+        <view class="compare-box is-accent">
+          <text class="compare-title">AI Skill 深度对话擅长</text>
+          <text class="small-light block-text">处理卖旧买新置换、多孩跨阶段学费、学区与职业转折耦合，反问纠偏并定制多套方案。</text>
         </view>
-      </view>
-    </view>
-  </block>
-
-  <!-- 模式二：反推看房预算 -->
-  <block wx:else>
-    <view class="card">
-      <view class="card-title-row">
-        <text class="step-badge">¥</text>
-        <text class="card-title">按现金与可承受月供，反推最高能买多少钱的房</text>
-      </view>
-      <view class="form-grid">
-        <view class="field">
-          <text class="label">现有可用现金（万元）</text>
-          <input class="input" type="digit" value="{{budgetForm.cash}}" data-field="cash" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">预留装修（万元）</text>
-          <input class="input" type="digit" value="{{budgetForm.renovation}}" data-field="renovation" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">现金安全底线（万元）</text>
-          <input class="input" type="digit" value="{{budgetForm.reserve}}" data-field="reserve" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">每月愿自掏上限（元）</text>
-          <input class="input" type="digit" value="{{budgetForm.maxMonthlyOutOfPocket}}" data-field="maxMonthlyOutOfPocket" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">每月公积金冲还（元）</text>
-          <input class="input" type="digit" value="{{budgetForm.fundMonthlyOffset}}" data-field="fundMonthlyOffset" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">公积金可贷上限（万元）</text>
-          <input class="input" type="digit" value="{{budgetForm.fund}}" data-field="fund" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">预估税费中介占比（%）</text>
-          <input class="input" type="digit" value="{{budgetForm.feesRatePct}}" data-field="feesRatePct" bindinput="onBudgetInput" />
-        </view>
-        <view class="field">
-          <text class="label">最低首付比例（%）</text>
-          <input class="input" type="digit" value="{{budgetForm.minDownRatioPct}}" data-field="minDownRatioPct" bindinput="onBudgetInput" />
-        </view>
-      </view>
-      <view class="field" style="margin-top: 16rpx;">
-        <text class="label">贷款类型</text>
-        <view class="pill-group">
-          <view
-            wx:for="{{loanTypes}}"
-            wx:key="value"
-            class="pill {{budgetForm.type === item.value ? 'pill-active' : ''}}"
-            data-field="type"
-            data-value="{{item.value}}"
-            bindtap="onBudgetOption"
-          >{{item.label}}</view>
-        </view>
+        <button class="btn-white full-btn" bindtap="onCopyAiPrompt">复制「当前数据 + AI 问诊提示词」</button>
+        <text class="small-muted center-text">自动带入你刚才填的所有数字，粘贴给任意 AI 即可继续聊</text>
       </view>
     </view>
 
-    <view class="error-card" wx:if="{{budgetResult && !budgetResult.ok}}">
-      <text class="error-text">{{budgetResult.error}}</text>
+    <view class="footer">
+      <text>房贷现金流计算器 · 不预测未来，只做条件判断 · 纯本地计算</text>
     </view>
-
-    <view class="card result-card" wx:if="{{budgetResult && budgetResult.ok}}">
-      <view class="hero-verdict">
-        <text class="verdict-title">可稳妥看房上限：{{budgetResult.maxPrice}} 万元</text>
-        <text class="verdict-sub">主要卡点：{{budgetResult.limitingFactor}}（预计交易税费约 {{budgetResult.estimatedFees}} 万元）</text>
-      </view>
-      <view class="kpi-grid">
-        <view class="kpi-box">
-          <text class="kpi-label">建议首付</text>
-          <text class="kpi-val">{{budgetResult.recommendedDown}} 万</text>
-        </view>
-        <view class="kpi-box">
-          <text class="kpi-label">需贷款总额</text>
-          <text class="kpi-val">{{budgetResult.maxLoan}} 万</text>
-        </view>
-        <view class="kpi-box">
-          <text class="kpi-label">月供自掏估算</text>
-          <text class="kpi-val">{{budgetResult.outOfPocketFirstText}}</text>
-        </view>
-        <view class="kpi-box">
-          <text class="kpi-label">买后保底现金</text>
-          <text class="kpi-val kpi-safe">{{budgetResult.remainingCashText}}</text>
-        </view>
-      </view>
-
-      <text class="sub-title" style="margin-top: 20rpx; display: block;">三档看房参考</text>
-      <view class="tier-list">
-        <view class="tier-card {{item.best ? 'tier-best' : ''}}" wx:for="{{budgetResult.tiers}}" wx:key="label">
-          <view class="tier-top">
-            <text class="tier-label">{{item.label}}</text>
-            <text class="tier-price">{{item.price}} 万元</text>
-          </view>
-          <text class="tier-desc">首付 {{item.down}}万 · 贷款 {{item.totalLoan}}万 · 实掏 {{item.outOfPocketFirstText}} · 余 {{item.remainingCashText}}</text>
-          <button class="mini-btn" style="margin-top: 12rpx;" data-idx="{{index}}" bindtap="onApplyBudgetTier">带入这套去细算</button>
-        </view>
-      </view>
-    </view>
-  </block>
-
-  <view class="footer">
-    <text class="footer-text">买房小账本 v2.0 · 纯本地计算 · 不上传任何家庭财务数据</text>
   </view>
 </view>

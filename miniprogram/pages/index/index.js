@@ -1,657 +1,271 @@
 const {
+  APP_NAME,
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
-  SCENARIO_COLORS,
   buildViewModel,
   buildSummaryText,
-  estimateTaxesAndFees,
-  estimateMaxBudget,
+  buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-  formatWan,
-  formatYuan,
 } = require('../../utils/ledger-core.js');
 
-const DRAFT_STORAGE_KEY = 'ffp_home_ledger_draft_v2';
-const PK_STORAGE_KEY = 'ffp_home_ledger_pk_v2';
-const BOOL_KEYS = ['tradeInEnabled', 'eventEnabled', 'prepayEnabled'];
+const DRAFT_STORAGE_KEY = 'ffp_home_ledger_draft_v7';
 
-function parseBool(v) {
-  return v === true || v === 'true' || v === '1' || v === 1;
-}
+const DOWN_RATIOS = [
+  { value: 0.15, pct: 15, label: '15%' },
+  { value: 0.2, pct: 20, label: '20%' },
+  { value: 0.3, pct: 30, label: '30%' },
+  { value: 0.4, pct: 40, label: '40%' },
+];
 
-function stringifyForm(input) {
-  const out = {};
-  for (const k of Object.keys(DEFAULT_INPUT)) {
-    const val = input[k] !== undefined ? input[k] : DEFAULT_INPUT[k];
-    out[k] = BOOL_KEYS.includes(k) ? parseBool(val) : String(val);
-  }
-  return out;
-}
+const NUMERIC_FIELDS = new Set([
+  'years',
+  'careerMonth',
+  'eduTier',
+  'eduKids',
+  'eduMonth',
+  'oneOffAmt',
+  'oneOffMonth',
+  'rateHike',
+]);
 
-function formatZeroBreach(breach) {
-  if (breach === null || breach === undefined) return '全程不穿';
-  if (breach === 0) return '买后即低于底线';
-  return `第 ${breach} 个月`;
-}
-
-function decorateVm(rawVm) {
-  if (!rawVm || !rawVm.ok) return rawVm;
-  const r = rawVm.result;
-  const inp = rawVm.input;
-  const reserveYuan = Number(inp.reserve) * 10000;
-  const zeroPath = r.paths && r.paths[2] ? r.paths[2] : null;
-  const zeroBreachText = formatZeroBreach(zeroPath ? zeroPath.breach : null);
-  const downNeedYuan = (Number(inp.down) + Number(inp.fees) + Number(inp.renovation)) * 10000;
-
-  const uiTradeInStress = (rawVm.advanced.tradeInStress || []).map((row) => ({
-    ...row,
-    label: row.discount === 0 ? '按估价售出' : `降价 ${row.discount}% (${row.sellPriceWan}万)`,
-    netProceedsText: formatWan(row.netProceeds),
-    remainingText: formatWan(row.remaining),
-    isDanger: row.remaining < reserveYuan,
-  }));
-
-  let uiPrepay = null;
-  if (rawVm.advanced.prepay && rawVm.advanced.prepay.ok) {
-    const pp = rawVm.advanced.prepay;
-    uiPrepay = {
-      ...pp,
-      actualPrepayText: formatWan(pp.actualPrepayYuan),
-      shortenTerm: {
-        ...pp.shortenTerm,
-        savedInterestText: formatWan(pp.shortenTerm.savedInterest),
-        newMonthlyText: `${formatYuan(pp.shortenTerm.newMonthlyPayment)} 元`,
-      },
-      reducePayment: {
-        ...pp.reducePayment,
-        savedInterestText: formatWan(pp.reducePayment.savedInterest),
-        monthlyReductionText: `${formatYuan(pp.reducePayment.monthlyReduction)} 元`,
-        newMonthlyText: `${formatYuan(pp.reducePayment.newMonthlyPayment)} 元`,
-      },
-    };
-  }
-
-  return {
-    ...rawVm,
-    ui: {
-      downNeedText: formatWan(downNeedYuan),
-      firstPayText: `${formatYuan(r.first)} 元`,
-      outOfPocketText: `${rawVm.advanced.outOfPocketText} 元`,
-      offsetUsedText: `${rawVm.advanced.offsetUsedText} 元`,
-      remainingText: rawVm.display.remainingText,
-      remainingSafe: r.remaining >= reserveYuan,
-      surplusText: rawVm.display.surplusText,
-      totalText: rawVm.display.totalText,
-      interestText: rawVm.display.interestText,
-      zeroBreachText,
-      zeroSafe: !zeroPath || zeroPath.breach === null,
-      tradeInStress: uiTradeInStress,
-      prepay: uiPrepay,
-    },
-  };
-}
-
-function getDemoPkPlans() {
-  const presets = [
-    {
-      name: '市区刚需两居（300万）',
-      input: {
-        ...DEFAULT_INPUT,
-        price: 300,
-        down: 55,
-        fees: 6,
-        renovation: 15,
-        cash: 120,
-        reserve: 25,
-        fund: 80,
-        income: 2.2,
-        expenses: 0.7,
-        fundMonthlyOffset: 2600,
-      },
-    },
-    {
-      name: '近郊次新三居（350万）',
-      input: {
-        ...DEFAULT_INPUT,
-        price: 350,
-        down: 70,
-        fees: 7,
-        renovation: 20,
-        cash: 150,
-        reserve: 30,
-        fund: 80,
-        income: 2.5,
-        expenses: 0.8,
-        fundMonthlyOffset: 3200,
-      },
-    },
-    {
-      name: '置换改善四居（480万）',
-      input: {
-        ...DEFAULT_INPUT,
-        price: 480,
-        down: 180,
-        fees: 11,
-        renovation: 28,
-        cash: 90,
-        reserve: 35,
-        fund: 100,
-        income: 3.4,
-        expenses: 1.05,
-        fundMonthlyOffset: 4200,
-        tradeInEnabled: true,
-        oldHomeValue: 240,
-        oldHomeLoan: 70,
-        oldHomeSellFee: 5,
-        oldHomeDiscount: 0,
-      },
-    },
-  ];
-  return presets.map((p) => {
-    const vm = decorateVm(buildViewModel(p.input));
-    return {
-      id: p.name,
-      name: p.name,
-      input: p.input,
-      priceText: `${p.input.price}万`,
-      downNeedText: vm.ui.downNeedText,
-      outPayText: vm.advanced.hasOffset ? vm.ui.outOfPocketText : vm.ui.firstPayText,
-      remainText: vm.ui.remainingText,
-      zeroText: vm.ui.zeroBreachText,
-      okStatus: vm.ui.zeroSafe && vm.ui.remainingSafe,
-    };
-  });
+function normalizeForm(input) {
+  return { ...DEFAULT_INPUT, ...input };
 }
 
 Page({
   data: {
-    mode: 'ledger',
-    form: stringifyForm(DEFAULT_INPUT),
+    form: normalizeForm(DEFAULT_INPUT),
     loanTypes: LOAN_TYPES,
     repayMethods: REPAY_METHODS,
-    sections: {
-      tax: false,
-      fund: false,
-      tradeIn: false,
-      event: false,
-      prepay: false,
-    },
-    taxForm: {
-      isFirstHome: true,
-      isOver140: false,
-      agentPct: '1',
-      miscWan: '0.5',
-    },
-    taxPreview: {
-      deedTaxRatePct: 1,
-      deedTaxWan: 3.0,
-      agentFeeWan: 3.0,
-      miscWan: 0.5,
-      totalWan: 6.5,
-    },
-    budgetForm: {
-      cash: '150',
-      renovation: '20',
-      reserve: '30',
-      maxMonthlyOutOfPocket: '9000',
-      fundMonthlyOffset: '3200',
-      type: 'mixed',
-      method: 'annuity',
-      fund: '80',
-      years: '30',
-      bankRate: '3.1',
-      fundRate: '2.6',
-      feesRatePct: '2',
-      minDownRatioPct: '15',
-    },
-    budgetResult: null,
-    pkPlans: [],
-    pkName: '',
-    hasSavedDraft: false,
-    shareBanner: false,
-    vm: null,
-    chartLegend: [
-      { key: 'normal', label: '收入正常', color: SCENARIO_COLORS[0] },
-      { key: 'drop', label: '收入下降', color: SCENARIO_COLORS[1] },
-      { key: 'zero', label: '零收入过渡', color: SCENARIO_COLORS[2] },
-    ],
+    downRatios: DOWN_RATIOS,
+    vm: buildViewModel(DEFAULT_INPUT),
+    sliderPrice: DEFAULT_INPUT.price,
+    sliderDown: DEFAULT_INPUT.down,
+    sliderDownMax: DEFAULT_INPUT.price,
+    sliderReserve: DEFAULT_INPUT.reserve,
+    loanWan: DEFAULT_INPUT.price - DEFAULT_INPUT.down,
+    isSharedView: false,
   },
 
   onLoad(options) {
-    let initial = { ...DEFAULT_INPUT };
-    let shareBanner = false;
-    let hasSavedDraft = false;
-
-    const fromQuery = decodeShareQuery(options || {});
-    if (fromQuery) {
-      initial = { ...DEFAULT_INPUT, ...fromQuery };
-      shareBanner = true;
-    } else {
-      try {
-        const draft = wx.getStorageSync(DRAFT_STORAGE_KEY);
-        if (draft && typeof draft === 'object') {
-          initial = { ...DEFAULT_INPUT, ...draft };
-          hasSavedDraft = true;
-        }
-      } catch (e) {
-        // ignore storage error
-      }
+    const shared = decodeShareQuery(options);
+    if (shared) {
+      this.applyForm(shared, { persist: false, isSharedView: true });
+      return;
     }
-
-    let pkPlans = [];
     try {
-      const savedPk = wx.getStorageSync(PK_STORAGE_KEY);
-      if (Array.isArray(savedPk)) {
-        pkPlans = savedPk.slice(0, 3);
+      const saved = wx.getStorageSync(DRAFT_STORAGE_KEY);
+      if (saved && typeof saved === 'object') {
+        this.applyForm({ ...DEFAULT_INPUT, ...saved }, { persist: false, isSharedView: false });
+        return;
       }
     } catch (e) {
-      // ignore storage error
+      // Ignore storage read errors.
     }
-
-    this.setData(
-      {
-        form: stringifyForm(initial),
-        shareBanner,
-        hasSavedDraft,
-        pkPlans,
-        sections: {
-          tax: false,
-          fund: Number(initial.fundMonthlyOffset) > 0 || Number(initial.pendingFundWithdraw) > 0,
-          tradeIn: parseBool(initial.tradeInEnabled),
-          event: parseBool(initial.eventEnabled),
-          prepay: parseBool(initial.prepayEnabled),
-        },
-      },
-      () => {
-        this.recompute();
-        this.recomputeTax();
-        this.recomputeBudget();
-      }
-    );
+    this.recompute(this.data.form, false);
   },
 
   onReady() {
-    if (this.data.vm && this.data.vm.ok && this.data.mode === 'ledger') {
-      this.initCanvasAndDraw();
-    }
+    this.initCanvasAndDraw();
   },
 
-  persistDraft(rawForm) {
-    try {
-      wx.setStorageSync(DRAFT_STORAGE_KEY, rawForm);
-    } catch (e) {
-      // ignore
-    }
+  applyForm(inputObj, { persist = true, isSharedView = false } = {}) {
+    this.setData({ isSharedView });
+    this.recompute(normalizeForm(inputObj), persist);
   },
 
-  recompute() {
-    const vm = decorateVm(buildViewModel(this.data.form));
-    const dropPct = vm && vm.ok ? vm.input.drop : this.data.form.drop || 50;
+  recompute(rawForm, persist = true) {
+    const vm = buildViewModel(rawForm);
+    const form = vm.ok ? { ...rawForm, down: vm.input.down } : rawForm;
+    const priceNum = Number(form.price) || 0;
+    const downNum = Number(form.down) || 0;
+    const reserveNum = Number(form.reserve) || 0;
+
     this.setData(
       {
+        form,
         vm,
-        'chartLegend[1].label': `降薪${dropPct}%`,
+        sliderPrice: Math.min(800, Math.max(80, priceNum)),
+        sliderDownMax: Math.max(10, priceNum),
+        sliderDown: Math.min(Math.max(10, priceNum), Math.max(0, downNum)),
+        sliderReserve: Math.min(120, Math.max(0, reserveNum)),
+        loanWan: Math.max(0, Math.round((priceNum - downNum) * 10) / 10),
       },
       () => {
-        if (vm && vm.ok && this.data.mode === 'ledger') {
-          this.initCanvasAndDraw();
+        if (vm.ok) {
+          this.drawChart(vm.chart);
         }
       }
     );
-  },
 
-  recomputeTax() {
-    const { form, taxForm } = this.data;
-    const price = Number(form.price);
-    if (!Number.isFinite(price) || price < 0) return;
-    try {
-      const est = estimateTaxesAndFees({
-        price,
-        isFirstHome: taxForm.isFirstHome,
-        isOver140: taxForm.isOver140,
-        agentPct: taxForm.agentPct === '' ? 1 : Number(taxForm.agentPct),
-        miscWan: taxForm.miscWan === '' ? 0.5 : Number(taxForm.miscWan),
-      });
-      this.setData({ taxPreview: est });
-    } catch (e) {
-      // ignore transient invalid input
-    }
-  },
-
-  recomputeBudget() {
-    const res = estimateMaxBudget(this.data.budgetForm);
-    let enriched = res;
-    if (res.ok) {
-      enriched = {
-        ...res,
-        firstPaymentText: `${formatYuan(res.firstPayment)} 元`,
-        outOfPocketFirstText: `${formatYuan(res.outOfPocketFirst)} 元`,
-        remainingCashText: formatWan(res.remainingCash),
-        tiers: res.tiers.map((t, idx) => ({
-          ...t,
-          best: idx === 1,
-          firstPaymentText: `${formatYuan(t.firstPayment)}元`,
-          outOfPocketFirstText: `${formatYuan(t.outOfPocketFirst)}元`,
-          remainingCashText: formatWan(t.remainingCash),
-        })),
-      };
-    }
-    this.setData({ budgetResult: enriched });
-  },
-
-  onSwitchMode(e) {
-    const mode = e.currentTarget.dataset.mode;
-    if (!mode || mode === this.data.mode) return;
-    this.setData({ mode }, () => {
-      if (mode === 'ledger' && this.data.vm && this.data.vm.ok) {
-        this.initCanvasAndDraw();
-      } else if (mode === 'budget') {
-        this.recomputeBudget();
+    if (persist && !this.data.isSharedView) {
+      try {
+        wx.setStorageSync(DRAFT_STORAGE_KEY, form);
+      } catch (e) {
+        // Ignore storage quota errors.
       }
-    });
-  },
-
-  onToggleSection(e) {
-    const key = e.currentTarget.dataset.key;
-    if (!key) return;
-    this.setData({
-      [`sections.${key}`]: !this.data.sections[key],
-    });
+    }
   },
 
   onFieldInput(e) {
     const field = e.currentTarget.dataset.field;
-    if (!field) return;
     const value = e.detail.value;
-    const nextForm = { ...this.data.form, [field]: value };
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        [`form.${field}`]: value,
-        shareBanner: false,
-      },
-      () => {
-        this.recompute();
-        if (field === 'price') this.recomputeTax();
+    const next = { ...this.data.form, [field]: value };
+    if (field === 'down') {
+      next.lockReserveToDown = false;
+    }
+    if (field === 'price' && !next.lockReserveToDown) {
+      const oldPrice = Number(this.data.form.price) || 300;
+      const oldDown = Number(this.data.form.down) || 100;
+      const newPrice = Number(value);
+      if (Number.isFinite(newPrice) && newPrice > 0) {
+        const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
+        next.down = Math.round(newPrice * ratio);
       }
-    );
+    }
+    this.recompute(next, true);
   },
 
-  onSwitchChange(e) {
-    const field = e.currentTarget.dataset.field;
-    if (!field) return;
-    const checked = Boolean(e.detail.value);
-    const nextForm = { ...this.data.form, [field]: checked };
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        [`form.${field}`]: checked,
-        shareBanner: false,
-      },
-      () => this.recompute()
-    );
+  onPriceSlide(e) {
+    const nextPrice = Number(e.detail.value);
+    const cur = this.data.form;
+    const next = { ...cur, price: nextPrice };
+    if (!cur.lockReserveToDown) {
+      const oldPrice = Number(cur.price) || 300;
+      const oldDown = Number(cur.down) || 100;
+      const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
+      next.down = Math.round((nextPrice * ratio) / 5) * 5;
+    }
+    this.recompute(next, true);
+  },
+
+  onDownSlide(e) {
+    const nextDown = Number(e.detail.value);
+    this.recompute({ ...this.data.form, down: nextDown, lockReserveToDown: false }, true);
+  },
+
+  onReserveSlide(e) {
+    const nextReserve = Number(e.detail.value);
+    this.recompute({ ...this.data.form, reserve: nextReserve }, true);
+  },
+
+  onRatioTap(e) {
+    const ratio = Number(e.currentTarget.dataset.ratio);
+    const price = Number(this.data.form.price) || 300;
+    const down = Math.round((price * ratio) / 5) * 5;
+    this.recompute({ ...this.data.form, down, lockReserveToDown: false }, true);
   },
 
   onSelectOption(e) {
-    const field = e.currentTarget.dataset.field;
-    const value = e.currentTarget.dataset.value;
-    if (!field || !value) return;
-    const nextForm = { ...this.data.form, [field]: value };
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        [`form.${field}`]: value,
-        shareBanner: false,
-      },
-      () => this.recompute()
-    );
+    const { field, value } = e.currentTarget.dataset;
+    const parsed = NUMERIC_FIELDS.has(field) ? Number(value) : value;
+    this.recompute({ ...this.data.form, [field]: parsed }, true);
   },
 
-  onTaxInput(e) {
-    const field = e.currentTarget.dataset.field;
-    this.setData({ [`taxForm.${field}`]: e.detail.value }, () => this.recomputeTax());
+  onToggleRisk(e) {
+    const key = e.currentTarget.dataset.toggle;
+    this.recompute({ ...this.data.form, [key]: !this.data.form[key] }, true);
   },
 
-  onTaxToggle(e) {
-    const field = e.currentTarget.dataset.field;
-    const val = e.currentTarget.dataset.value === 'true';
-    this.setData({ [`taxForm.${field}`]: val }, () => this.recomputeTax());
+  onToggleLockReserve() {
+    const nextLocked = !this.data.form.lockReserveToDown;
+    this.recompute({ ...this.data.form, lockReserveToDown: nextLocked }, true);
+    wx.showToast({
+      title: nextLocked ? '拖动底线将联动首付' : '已关闭联动首付',
+      icon: 'none',
+    });
   },
 
-  onApplyTax() {
-    this.recomputeTax();
-    const total = String(this.data.taxPreview.totalWan);
-    const nextForm = { ...this.data.form, fees: total };
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        'form.fees': total,
-        'sections.tax': false,
-      },
-      () => {
-        this.recompute();
-        wx.showToast({ title: `已填入 ${total} 万元`, icon: 'success' });
-      }
-    );
+  onAlignDown() {
+    const { vm } = this.data;
+    if (!vm || !vm.ok) return;
+    const targetDown = vm.result.safeMaxDown;
+    this.recompute({ ...this.data.form, down: targetDown }, true);
+    wx.showToast({ title: `首付已调至 ${targetDown} 万`, icon: 'none' });
   },
 
-  onBudgetInput(e) {
-    const field = e.currentTarget.dataset.field;
-    this.setData({ [`budgetForm.${field}`]: e.detail.value }, () => this.recomputeBudget());
-  },
-
-  onBudgetOption(e) {
-    const field = e.currentTarget.dataset.field;
-    const value = e.currentTarget.dataset.value;
-    this.setData({ [`budgetForm.${field}`]: value }, () => this.recomputeBudget());
-  },
-
-  onApplyBudgetTier(e) {
-    const idx = Number(e.currentTarget.dataset.idx);
-    const res = this.data.budgetResult;
-    if (!res || !res.ok || !res.tiers[idx]) return;
-    const t = res.tiers[idx];
-    const bf = this.data.budgetForm;
-    const fees = Math.round(t.price * (Number(bf.feesRatePct) / 100) * 10) / 10;
-    const fundVal =
-      bf.type === 'bank'
-        ? 0
-        : bf.type === 'fund'
-          ? t.totalLoan
-          : Math.min(Number(bf.fund), t.totalLoan);
-
-    const merged = {
-      ...DEFAULT_INPUT,
-      ...this.data.form,
-      price: t.price,
-      down: t.down,
-      cash: Number(bf.cash),
-      fees,
-      renovation: Number(bf.renovation),
-      reserve: Number(bf.reserve),
-      type: bf.type,
-      method: bf.method,
-      fund: fundVal,
-      years: Number(bf.years),
-      bankRate: Number(bf.bankRate),
-      fundRate: Number(bf.fundRate),
-      fundMonthlyOffset: Number(bf.fundMonthlyOffset),
-    };
-    const nextForm = stringifyForm(merged);
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        mode: 'ledger',
-        form: nextForm,
-        'sections.fund': Number(bf.fundMonthlyOffset) > 0,
-      },
-      () => {
-        this.recompute();
-        this.recomputeTax();
-        wx.showToast({ title: `已带入 ${t.price} 万方案`, icon: 'success' });
-      }
-    );
-  },
-
-  onPkNameInput(e) {
-    this.setData({ pkName: e.detail.value });
-  },
-
-  onSavePk() {
-    const vm = this.data.vm;
-    if (!vm || !vm.ok) {
-      wx.showToast({ title: '请先修正表单错误', icon: 'none' });
-      return;
-    }
-    const label = (this.data.pkName || '').trim() || `方案${this.data.pkPlans.length + 1} · ${vm.input.price}万`;
-    const entry = {
-      id: String(Date.now()),
-      name: label,
-      input: vm.input,
-      priceText: `${vm.input.price}万`,
-      downNeedText: vm.ui.downNeedText,
-      outPayText: vm.advanced.hasOffset ? vm.ui.outOfPocketText : vm.ui.firstPayText,
-      remainText: vm.ui.remainingText,
-      zeroText: vm.ui.zeroBreachText,
-      okStatus: vm.ui.zeroSafe && vm.ui.remainingSafe,
-    };
-    const next = [entry, ...this.data.pkPlans].slice(0, 3);
-    try {
-      wx.setStorageSync(PK_STORAGE_KEY, next);
-    } catch (e) {
-      // ignore
-    }
-    this.setData({ pkPlans: next, pkName: '' });
-    wx.showToast({ title: '已加入对比看板', icon: 'success' });
-  },
-
-  onLoadDemoPk() {
-    const next = getDemoPkPlans();
-    try {
-      wx.setStorageSync(PK_STORAGE_KEY, next);
-    } catch (e) {
-      // ignore
-    }
-    this.setData({ pkPlans: next });
-    wx.showToast({ title: '已载入 3 套示例', icon: 'success' });
-  },
-
-  onLoadPk(e) {
-    const idx = Number(e.currentTarget.dataset.idx);
-    const item = this.data.pkPlans[idx];
-    if (!item || !item.input) return;
-    const nextForm = stringifyForm({ ...DEFAULT_INPUT, ...item.input });
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        mode: 'ledger',
-        form: nextForm,
-        'sections.fund': Number(nextForm.fundMonthlyOffset) > 0 || Number(nextForm.pendingFundWithdraw) > 0,
-        'sections.tradeIn': Boolean(nextForm.tradeInEnabled),
-        'sections.event': Boolean(nextForm.eventEnabled),
-        'sections.prepay': Boolean(nextForm.prepayEnabled),
-      },
-      () => {
-        this.recompute();
-        this.recomputeTax();
-        wx.showToast({ title: `已加载 ${item.name}`, icon: 'success' });
-      }
-    );
-  },
-
-  onDeletePk(e) {
-    const idx = Number(e.currentTarget.dataset.idx);
-    const next = this.data.pkPlans.filter((_, i) => i !== idx);
-    try {
-      wx.setStorageSync(PK_STORAGE_KEY, next);
-    } catch (err) {
-      // ignore
-    }
-    this.setData({ pkPlans: next });
+  onScrollToStress() {
+    wx.pageScrollTo({
+      selector: '#stressModule',
+      duration: 300,
+    });
   },
 
   onReset() {
-    const nextForm = stringifyForm(DEFAULT_INPUT);
-    this.persistDraft(nextForm);
-    this.setData(
-      {
-        form: nextForm,
-        shareBanner: false,
-        sections: { tax: false, fund: false, tradeIn: false, event: false, prepay: false },
-      },
-      () => {
-        this.recompute();
-        this.recomputeTax();
-        wx.showToast({ title: '已恢复示例', icon: 'success' });
-      }
-    );
+    try {
+      wx.removeStorageSync(DRAFT_STORAGE_KEY);
+    } catch (e) {
+      // Ignore storage errors.
+    }
+    this.applyForm(DEFAULT_INPUT, { persist: false, isSharedView: false });
+    wx.showToast({ title: '已恢复示例数字', icon: 'none' });
   },
 
   onRestoreDraft() {
     try {
-      const draft = wx.getStorageSync(DRAFT_STORAGE_KEY);
-      if (!draft || typeof draft !== 'object') return;
-      const merged = { ...DEFAULT_INPUT, ...draft };
-      this.setData(
-        {
-          form: stringifyForm(merged),
-          shareBanner: false,
-        },
-        () => {
-          this.recompute();
-          this.recomputeTax();
-        }
-      );
+      const saved = wx.getStorageSync(DRAFT_STORAGE_KEY);
+      if (saved && typeof saved === 'object') {
+        this.applyForm({ ...DEFAULT_INPUT, ...saved }, { persist: false, isSharedView: false });
+        return;
+      }
     } catch (e) {
-      // ignore
+      // Ignore storage errors.
     }
+    this.applyForm(DEFAULT_INPUT, { persist: false, isSharedView: false });
   },
 
   onCopySummary() {
-    const vm = this.data.vm;
+    const { vm, form } = this.data;
     if (!vm || !vm.ok) return;
-    const text = buildSummaryText(vm.input, vm.result, { platform: 'miniprogram' });
+    const text = buildSummaryText(form, vm, { platform: 'miniprogram' });
     wx.setClipboardData({
       data: text,
       success() {
-        wx.showToast({ title: '已复制给家人对账', icon: 'success' });
+        wx.showToast({ title: '已复制测算摘要', icon: 'success' });
+      },
+    });
+  },
+
+  onCopyAiPrompt() {
+    const { vm, form } = this.data;
+    if (!vm || !vm.ok) return;
+    const text = buildAiSkillPrompt(form, vm, { platform: 'miniprogram' });
+    wx.setClipboardData({
+      data: text,
+      success() {
+        wx.showToast({ title: '已复制带数据的AI提示词', icon: 'success' });
       },
     });
   },
 
   onShareAppMessage() {
-    const vm = this.data.vm;
-    if (!vm || !vm.ok) {
-      return {
-        title: '买房小账本 · 算清房子，也算清生活',
-        path: '/pages/index/index',
-      };
-    }
-    const query = encodeShareQuery(vm.input);
-    const monthly = vm.advanced.hasOffset ? vm.ui.outOfPocketText : vm.ui.firstPayText;
+    const { vm, form } = this.data;
+    const qs = encodeShareQuery(form);
+    const title =
+      vm && vm.ok
+        ? `月供 ${vm.display.monthlyText} 元 · 买后剩 ${vm.display.remainingText} · ${vm.display.riskText}`
+        : `${APP_NAME} · 算清月供与家庭现金流`;
     return {
-      title: `总价${vm.input.price}万 · 实掏${monthly} · 买后余${vm.ui.remainingText}`,
-      path: `/pages/index/index?${query}`,
+      title,
+      path: `/pages/index/index?${qs}`,
     };
   },
 
   onShareTimeline() {
-    const vm = this.data.vm;
-    const query = vm && vm.ok ? encodeShareQuery(vm.input) : '';
+    const { vm, form } = this.data;
     return {
-      title: vm && vm.ok
-        ? `买房小账本：${vm.input.price}万方案 月供${vm.ui.firstPayText}`
-        : '买房小账本 · 算清房子，也算清生活',
-      query,
+      title:
+        vm && vm.ok
+          ? `${APP_NAME}：月供 ${vm.display.monthlyText} 元 · ${vm.display.riskText}`
+          : `${APP_NAME} · 算清月供与家庭现金流`,
+      query: encodeShareQuery(form),
     };
   },
 
   initCanvasAndDraw() {
-    const vm = this.data.vm;
-    if (!vm || !vm.ok) return;
-    const query = this.createSelectorQuery();
+    const query = wx.createSelectorQuery().in(this);
     query
       .select('#cashChart')
       .fields({ node: true, size: true })
@@ -660,82 +274,111 @@ Page({
         const canvas = res[0].node;
         const width = res[0].width;
         const height = res[0].height;
-        const dpr = (wx.getWindowInfo && wx.getWindowInfo().pixelRatio) || 2;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
+        const dpr = wx.getWindowInfo
+          ? wx.getWindowInfo().pixelRatio
+          : wx.getSystemInfoSync().pixelRatio;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
         const ctx = canvas.getContext('2d');
         ctx.scale(dpr, dpr);
-        this.drawChart(ctx, width, height, vm.chart);
+        this._chartCanvas = { ctx, width, height };
+        if (this.data.vm && this.data.vm.ok) {
+          this.drawChart(this.data.vm.chart);
+        }
       });
   },
 
-  drawChart(ctx, width, height, chartData) {
-    const padL = 44;
-    const padR = 14;
-    const padT = 18;
-    const padB = 26;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
-    const { reserve, minVal: lo, span, paths, eventWindow } = chartData;
+  drawChart(chartData) {
+    if (!chartData) return;
+    if (!this._chartCanvas) {
+      this.initCanvasAndDraw();
+      return;
+    }
+    const { ctx, width, height } = this._chartCanvas;
+    const { reserve, reserveWan, minVal: lo, span, paths } = chartData;
 
-    const toX = (m) => padL + (m / 36) * plotW;
-    const toY = (v) => padT + plotH - ((v - lo) / span) * plotH;
+    const padLeft = 36;
+    const padRight = 12;
+    const padTop = 18;
+    const padBottom = 22;
+    const plotW = Math.max(10, width - padLeft - padRight);
+    const plotH = Math.max(10, height - padTop - padBottom);
+
+    const x = (i) => padLeft + (i / 36) * plotW;
+    const y = (v) => padTop + plotH - ((v - lo) / span) * plotH;
 
     ctx.clearRect(0, 0, width, height);
 
-    if (eventWindow && eventWindow.end >= eventWindow.start) {
-      const ex1 = toX(eventWindow.start);
-      const ex2 = toX(eventWindow.end);
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
-      ctx.fillRect(ex1, padT, Math.max(4, ex2 - ex1), plotH);
-    }
-
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1;
-    ctx.fillStyle = '#94a3b8';
     ctx.font = '10px sans-serif';
-    for (let i = 0; i <= 4; i++) {
-      const ratio = i / 4;
-      const valYuan = lo + ratio * span;
-      const y = toY(valYuan);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let j = 0; j < 4; j++) {
+      const v = lo + (j * span) / 3;
+      const py = y(v);
       ctx.beginPath();
-      ctx.moveTo(padL, y);
-      ctx.lineTo(width - padR, y);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([]);
+      ctx.moveTo(padLeft, py);
+      ctx.lineTo(width - padRight, py);
       ctx.stroke();
-      ctx.fillText(`${Math.round(valYuan / 10000)}万`, 2, y + 3);
+
+      ctx.fillStyle = '#7a7a7e';
+      ctx.fillText((v / 10000).toFixed(0), padLeft - 5, py);
     }
 
-    const ry = toY(reserve);
-    ctx.save();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.4;
+    const ry = y(reserve);
     ctx.beginPath();
-    ctx.moveTo(padL, ry);
-    ctx.lineTo(width - padR, ry);
+    ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 4]);
+    ctx.moveTo(padLeft, ry);
+    ctx.lineTo(width - padRight, ry);
     ctx.stroke();
-    ctx.restore();
+    ctx.setLineDash([]);
 
-    paths.forEach((p) => {
-      ctx.strokeStyle = p.color;
+    ctx.fillStyle = '#f5f5f7';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`底线 ${reserveWan}万`, width - padRight, Math.max(12, ry - 3));
+
+    paths.forEach((series) => {
+      ctx.beginPath();
+      ctx.strokeStyle = series.color;
       ctx.lineWidth = 2.4;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      p.values.forEach((val, idx) => {
-        const px = toX(idx);
-        const py = toY(val);
+      series.values.forEach((v, idx) => {
+        const px = x(idx);
+        const py = y(v);
         if (idx === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       });
       ctx.stroke();
+
+      if (series.breach !== null) {
+        const bx = x(series.breach);
+        const by = y(series.values[series.breach]);
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(255,69,58,0.28)';
+        ctx.arc(bx, by, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.fillStyle = '#ff453a';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     });
 
-    ctx.fillStyle = '#64748b';
-    ctx.font = '10px sans-serif';
-    [0, 12, 24, 36].forEach((m) => {
-      const px = toX(m);
-      ctx.fillText(m === 0 ? '购房时' : `${m}月`, px - 10, height - 6);
+    ctx.fillStyle = '#7a7a7e';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    [0, 12, 24, 36].forEach((n) => {
+      ctx.fillText(n === 0 ? '买后' : `${n}月`, x(n), height - 3);
     });
   },
 });

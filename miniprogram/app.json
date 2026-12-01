@@ -3,11 +3,11 @@
     "pages/index/index"
   ],
   "window": {
-    "navigationBarTitleText": "买房小账本",
-    "navigationBarBackgroundColor": "#f5f5f7",
-    "navigationBarTextStyle": "black",
-    "backgroundColor": "#f5f5f7",
-    "backgroundTextStyle": "dark"
+    "navigationBarTitleText": "房贷现金流计算器",
+    "navigationBarBackgroundColor": "#000000",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#000000",
+    "backgroundTextStyle": "light"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json"

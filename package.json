@@ -1,8 +1,8 @@
 {
-  "name": "family-freedom-planner",
+  "name": "mortgage-cashflow",
   "version": "2.0.0",
   "private": true,
-  "description": "买房小账本（网页版 + 微信小程序双端共享核心）",
+  "description": "房贷现金流计算器（网页版 + 微信小程序双端共享核心）",
   "scripts": {
     "sync": "node scripts/sync-core.mjs",
     "sync:check": "node scripts/sync-core.mjs --check",
