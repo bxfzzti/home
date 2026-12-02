@@ -159,6 +159,61 @@ test('AI prompt packs current numbers and omits URL on miniprogram', () => {
   assert.equal(APP_NAME, '房贷现金流计算器');
 });
 
+test('P0-1: primary0 vs spouse0 deduct exact earner without false safety', () => {
+  const base = { ...DEFAULT_INPUT, primaryInc: 2.0, spouseInc: 0.5, careerOn: true };
+  const drop40 = buildViewModel({ ...base, careerMode: 'drop40' });
+  const spouse0 = buildViewModel({ ...base, careerMode: 'spouse0' });
+  const primary0 = buildViewModel({ ...base, careerMode: 'primary0' });
+  // Dropping primary completely must be strictly worse than dropping 40% of primary
+  assert.ok(primary0.result.paths[1].ending < drop40.result.paths[1].ending);
+  // Single earner (spouseInc=0) selecting spouse0 falls back to primary0
+  const single = buildViewModel({ ...base, spouseInc: 0, careerMode: 'spouse0' });
+  assert.equal(single.input.careerMode, 'primary0');
+  assert.equal(single.display.hasSpouse, false);
+  assert.ok(spouse0.result.paths[1].ending > drop40.result.paths[1].ending);
+});
+
+test('P0-2: 15% minimum down payment floor blocks invalid 5% suggestion', () => {
+  const vm = buildViewModel({ ...DEFAULT_INPUT, price: 300, cash: 60, extra: 26, reserve: 20, down: 45, lockReserveToDown: false });
+  assert.equal(vm.result.minDown, 45);
+  assert.equal(vm.result.belowMinDown, true);
+  assert.equal(vm.display.showAlignDown, false);
+  // Even with lockReserveToDown enabled, down payment never drops below 15% (45w)
+  const locked = buildViewModel({ ...DEFAULT_INPUT, price: 300, cash: 60, extra: 26, reserve: 20, down: 45, lockReserveToDown: true });
+  assert.equal(locked.input.down, 45);
+});
+
+test('P0-3: enabling only education shock separates NORMAL and STRESS curves', () => {
+  const vm = buildViewModel({
+    ...DEFAULT_INPUT,
+    careerOn: false,
+    eduOn: true,
+    eduTier: 0.35,
+    eduKids: 1,
+    eduMonth: 1,
+    oneOffOn: false,
+    rateOn: false,
+  });
+  const [pNormal, pStress] = vm.result.paths;
+  assert.ok(Math.abs((pNormal.ending - pStress.ending) - 0.35 * 10000 * 36) < 1);
+});
+
+test('P1 & P2: fundOffset, rateMonth=12, safeMaxPrice, and optional AI anchors', () => {
+  const noOffset = buildViewModel({ ...DEFAULT_INPUT, fundOffset: 0 });
+  const withOffset = buildViewModel({ ...DEFAULT_INPUT, fundOffset: 0.4 });
+  assert.ok(Math.abs((noOffset.result.effectiveFirstPmt - withOffset.result.effectiveFirstPmt) - 4000) < 1);
+
+  const hikeM1 = buildViewModel({ ...DEFAULT_INPUT, careerOn: false, rateOn: true, rateHike: 0.5, rateMonth: 1 });
+  const hikeM12 = buildViewModel({ ...DEFAULT_INPUT, careerOn: false, rateOn: true, rateHike: 0.5, rateMonth: 12 });
+  assert.ok(hikeM12.result.paths[1].ending > hikeM1.result.paths[1].ending);
+
+  assert.ok(noOffset.result.safeMaxPrice >= 150 && noOffset.result.safeMaxPrice <= 400);
+
+  const aiPrompt = buildAiSkillPrompt({ ...DEFAULT_INPUT, currentRent: '5500', annualBonus: '12' }, null, { platform: 'miniprogram' });
+  assert.ok(aiPrompt.includes('5500 元/月'));
+  assert.ok(aiPrompt.includes('12 万元/年'));
+});
+
 test('share query round-trip restores full v7 scenario', () => {
   const custom = {
     ...DEFAULT_INPUT,

@@ -3,6 +3,7 @@ const {
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
+  estimateExtraCost,
   buildViewModel,
   buildSummaryText,
   buildAiSkillPrompt,
@@ -28,6 +29,7 @@ const NUMERIC_FIELDS = new Set([
   'oneOffAmt',
   'oneOffMonth',
   'rateHike',
+  'rateMonth',
 ]);
 
 function normalizeForm(input) {
@@ -116,13 +118,21 @@ Page({
     if (field === 'down') {
       next.lockReserveToDown = false;
     }
-    if (field === 'price' && !next.lockReserveToDown) {
+    if (field === 'extra') {
+      next.autoExtra = false;
+    }
+    if (field === 'price') {
       const oldPrice = Number(this.data.form.price) || 300;
       const oldDown = Number(this.data.form.down) || 100;
       const newPrice = Number(value);
       if (Number.isFinite(newPrice) && newPrice > 0) {
-        const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
-        next.down = Math.round(newPrice * ratio);
+        if (!next.lockReserveToDown) {
+          const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
+          next.down = Math.round(newPrice * ratio);
+        }
+        if (next.autoExtra) {
+          next.extra = estimateExtraCost(newPrice);
+        }
       }
     }
     this.recompute(next, true);
@@ -138,7 +148,20 @@ Page({
       const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
       next.down = Math.round((nextPrice * ratio) / 5) * 5;
     }
+    if (cur.autoExtra) {
+      next.extra = estimateExtraCost(nextPrice);
+    }
     this.recompute(next, true);
+  },
+
+  onToggleAutoExtra() {
+    const nextAuto = !this.data.form.autoExtra;
+    const next = { ...this.data.form, autoExtra: nextAuto };
+    if (nextAuto) {
+      next.extra = estimateExtraCost(Number(next.price) || 300);
+    }
+    this.recompute(next, true);
+    wx.showToast({ title: nextAuto ? '税费装修已随总价估算' : '已切换为手动填写', icon: 'none' });
   },
 
   onDownSlide(e) {

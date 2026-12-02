@@ -196,7 +196,7 @@
         <view class="input-box">
           <view class="row-between">
             <text class="input-label">税费+装修家具</text>
-            <text class="hint-pct" wx:if="{{vm.ok}}">{{vm.display.extraPctText}}</text>
+            <text class="mini-tag-btn {{form.autoExtra ? 'active' : ''}}" bindtap="onToggleAutoExtra">{{form.autoExtra ? '随总价' : '手动'}}</text>
           </view>
           <view class="input-wrap">
             <input class="clean-input" type="digit" value="{{form.extra}}" data-field="extra" bindinput="onFieldInput" />
@@ -218,6 +218,13 @@
           </view>
         </view>
         <view class="input-box">
+          <text class="input-label">公积金冲还贷(选填)</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" value="{{form.fundOffset}}" data-field="fundOffset" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
+        </view>
+        <view class="input-box">
           <text class="input-label">固定月支出（水电煤等）</text>
           <view class="input-wrap">
             <input class="clean-input" type="digit" value="{{form.mandatory}}" data-field="mandatory" bindinput="onFieldInput" />
@@ -232,13 +239,14 @@
           </view>
         </view>
       </view>
+      <text class="caliber-hint">口径提示：固定支出请扣掉买房后不再交的房租，补上新房物业/车位/取暖费；税后月薪不含公积金时可填上方「公积金冲还贷」。</text>
 
       <!-- Bidirectional Reserve-to-Down Linkage -->
       <view class="sub-panel">
         <view class="row-between wrap-row">
           <view>
             <text class="panel-title">想留的应急现金底线：<text class="accent-val">{{form.reserve}} 万</text></text>
-            <text class="small-muted block-text" wx:if="{{vm.ok}}">{{vm.display.maxDownHint}}</text>
+            <text class="small-muted block-text {{vm.display.belowMinDown ? 'st-warn' : ''}}" wx:if="{{vm.ok}}">{{vm.display.maxDownHint}}</text>
           </view>
           <text class="m-chip {{form.lockReserveToDown ? 'green-active' : ''}}" bindtap="onToggleLockReserve">
             {{form.lockReserveToDown ? '联动首付：已开' : '联动首付：关'}}
@@ -255,6 +263,7 @@
           bindchanging="onReserveSlide"
           bindchange="onReserveSlide"
         />
+        <text class="budget-hint" wx:if="{{vm.ok}}">{{vm.display.safeBudgetHint}}</text>
         <view class="align-banner" wx:if="{{vm.ok && vm.display.showAlignDown}}">
           <text class="align-msg">{{vm.display.alignDownMsg}}</text>
           <text class="align-btn" bindtap="onAlignDown">{{vm.display.alignDownBtn}}</text>
@@ -307,9 +316,10 @@
           <view class="risk-body" wx:if="{{form.careerOn}}">
             <view class="chip-row">
               <text class="small-muted">幅度：</text>
-              <text class="m-chip {{form.careerMode === 'drop40' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop40" bindtap="onSelectOption">主降40%</text>
-              <text class="m-chip {{form.careerMode === 'drop60' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop60" bindtap="onSelectOption">主降60%</text>
-              <text class="m-chip {{form.careerMode === 'spouse0' ? 'amber-active' : ''}}" data-field="careerMode" data-value="spouse0" bindtap="onSelectOption">一方归零</text>
+              <text class="m-chip {{vm.input.careerMode === 'drop40' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop40" bindtap="onSelectOption">主降40%</text>
+              <text class="m-chip {{vm.input.careerMode === 'drop60' ? 'amber-active' : ''}}" data-field="careerMode" data-value="drop60" bindtap="onSelectOption">主降60%</text>
+              <text class="m-chip {{vm.input.careerMode === 'spouse0' ? 'amber-active' : ''}}" wx:if="{{vm.display.hasSpouse}}" data-field="careerMode" data-value="spouse0" bindtap="onSelectOption">伴侣归零</text>
+              <text class="m-chip {{vm.input.careerMode === 'primary0' ? 'amber-active' : ''}}" data-field="careerMode" data-value="primary0" bindtap="onSelectOption">主收入归零</text>
             </view>
             <view class="chip-row">
               <text class="small-muted">时间：</text>
@@ -388,6 +398,11 @@
               <text class="m-chip {{form.rateHike == 0.5 ? 'amber-active' : ''}}" data-field="rateHike" data-value="0.5" bindtap="onSelectOption">+0.5%</text>
               <text class="m-chip {{form.rateHike == 1 ? 'amber-active' : ''}}" data-field="rateHike" data-value="1" bindtap="onSelectOption">+1.0%</text>
             </view>
+            <view class="chip-row">
+              <text class="small-muted">生效：</text>
+              <text class="m-chip {{form.rateMonth == 1 ? 'amber-active' : ''}}" data-field="rateMonth" data-value="1" bindtap="onSelectOption">第1月起(保守)</text>
+              <text class="m-chip {{form.rateMonth == 12 ? 'amber-active' : ''}}" data-field="rateMonth" data-value="12" bindtap="onSelectOption">第12月重定价</text>
+            </view>
           </view>
         </view>
       </view>
@@ -444,6 +459,22 @@
         <view class="compare-box is-accent">
           <text class="compare-title">AI Skill 深度对话擅长</text>
           <text class="small-light block-text">处理卖旧买新置换、多孩跨阶段学费、学区与职业转折耦合，反问纠偏并定制多套方案。</text>
+        </view>
+        <view class="grid-2">
+          <view class="input-box">
+            <text class="input-label">当前月租金(选填)</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="number" placeholder="如5000" value="{{form.currentRent}}" data-field="currentRent" bindinput="onFieldInput" />
+              <text class="suffix">元</text>
+            </view>
+          </view>
+          <view class="input-box">
+            <text class="input-label">年终奖/年大额(选填)</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="digit" placeholder="如10" value="{{form.annualBonus}}" data-field="annualBonus" bindinput="onFieldInput" />
+              <text class="suffix">万</text>
+            </view>
+          </view>
         </view>
         <button class="btn-white full-btn" bindtap="onCopyAiPrompt">复制「当前数据 + AI 问诊提示词」</button>
         <text class="small-muted center-text">自动带入你刚才填的所有数字，粘贴给任意 AI 即可继续聊</text>

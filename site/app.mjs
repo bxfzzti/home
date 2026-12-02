@@ -1,5 +1,6 @@
 import {
   DEFAULT_INPUT,
+  estimateExtraCost,
   buildViewModel,
   buildSummaryText,
   buildAiSkillPrompt,
@@ -174,8 +175,11 @@ function render() {
   setVal('inExtra', input.extra);
   setVal('inPrimaryInc', input.primaryInc);
   setVal('inSpouseInc', input.spouseInc);
+  setVal('inFundOffset', input.fundOffset);
   setVal('inMandatory', input.mandatory);
   setVal('inFlex', input.flex);
+  setVal('inCurrentRent', input.currentRent);
+  setVal('inAnnualBonus', input.annualBonus);
   el('slReserve').value = Math.min(120, Math.max(0, Number(input.reserve)));
   [el('slPrice'), el('slDown'), el('slReserve')].forEach(updateTrack);
 
@@ -215,9 +219,13 @@ function render() {
   document.querySelectorAll('.method-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === input.method));
 
   // Module 2
-  el('extraPctHint').textContent = display.extraPctText;
+  const autoChip = el('autoExtraChip');
+  autoChip.classList.toggle('active', Boolean(input.autoExtra));
+  autoChip.textContent = input.autoExtra ? `随总价${display.extraPctText}` : `手动 ${display.extraPctText}`;
   el('valReserve').textContent = `${input.reserve} 万`;
   el('maxDownHint').textContent = display.maxDownHint;
+  el('maxDownHint').className = display.belowMinDown ? 'small-muted is-warn' : 'small-muted';
+  el('safeBudgetHint').textContent = display.safeBudgetHint;
   el('lockReserveBtn').classList.toggle('green-active', input.lockReserveToDown);
   el('lockReserveBtn').textContent = input.lockReserveToDown ? '联动首付：已开启' : '联动首付：关';
 
@@ -260,6 +268,7 @@ function render() {
   el('rateBody').hidden = !input.rateOn;
   el('rateSub').textContent = display.rateSub;
 
+  el('spouseZeroBtn').hidden = !display.hasSpouse;
   document.querySelectorAll('.cmode-btn').forEach((b) => b.classList.toggle('amber-active', b.dataset.cmode === input.careerMode));
   document.querySelectorAll('.cmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.cmonth) === Number(input.careerMonth)));
   document.querySelectorAll('.etier-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.etier) === Number(input.eduTier)));
@@ -268,6 +277,7 @@ function render() {
   document.querySelectorAll('.oamt-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.oamt) === Number(input.oneOffAmt)));
   document.querySelectorAll('.omonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.omonth) === Number(input.oneOffMonth)));
   document.querySelectorAll('.rhike-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rhike) === Number(input.rateHike)));
+  document.querySelectorAll('.rmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rmonth) === Number(input.rateMonth)));
 
   // Collision banner
   el('collisionBanner').hidden = !result.hasCollision;
@@ -319,6 +329,7 @@ el('slPrice').addEventListener('input', (e) => {
     state.down = Math.round((np * ratio) / 5) * 5;
   }
   state.price = np;
+  if (state.autoExtra) state.extra = estimateExtraCost(np);
   render();
 });
 
@@ -330,6 +341,18 @@ el('numPrice').addEventListener('input', (e) => {
     state.down = Math.round(v * ratio);
   }
   state.price = v;
+  if (state.autoExtra) state.extra = estimateExtraCost(v);
+  render();
+});
+
+el('autoExtraChip').addEventListener('click', () => {
+  state.autoExtra = !state.autoExtra;
+  if (state.autoExtra) {
+    state.extra = estimateExtraCost(state.price);
+    showToast(`已开启税费装修随总价估算（当前 ${state.extra} 万）`);
+  } else {
+    showToast('已切换为手动填写税费与装修');
+  }
   render();
 });
 
@@ -389,6 +412,7 @@ document.querySelectorAll('.emonth-btn').forEach((b) => b.addEventListener('clic
 document.querySelectorAll('.oamt-btn').forEach((b) => b.addEventListener('click', () => { state.oneOffAmt = Number(b.dataset.oamt); render(); }));
 document.querySelectorAll('.omonth-btn').forEach((b) => b.addEventListener('click', () => { state.oneOffMonth = Number(b.dataset.omonth); render(); }));
 document.querySelectorAll('.rhike-btn').forEach((b) => b.addEventListener('click', () => { state.rateHike = Number(b.dataset.rhike); render(); }));
+document.querySelectorAll('.rmonth-btn').forEach((b) => b.addEventListener('click', () => { state.rateMonth = Number(b.dataset.rmonth); render(); }));
 
 [
   ['inYears', 'years'],
@@ -399,14 +423,24 @@ document.querySelectorAll('.rhike-btn').forEach((b) => b.addEventListener('click
   ['inExtra', 'extra'],
   ['inPrimaryInc', 'primaryInc'],
   ['inSpouseInc', 'spouseInc'],
+  ['inFundOffset', 'fundOffset'],
   ['inMandatory', 'mandatory'],
   ['inFlex', 'flex'],
 ].forEach(([id, key]) => {
   el(id).addEventListener('input', (e) => {
     const v = Number(e.target.value);
     if (!Number.isFinite(v) || v < 0) return;
+    if (key === 'extra') state.autoExtra = false;
     state[key] = key === 'years' ? Math.max(1, Math.min(50, Math.round(v))) : v;
     render();
+  });
+});
+
+['inCurrentRent', 'inAnnualBonus'].forEach((id) => {
+  const key = id === 'inCurrentRent' ? 'currentRent' : 'annualBonus';
+  el(id).addEventListener('input', (e) => {
+    state[key] = e.target.value.trim();
+    saveState();
   });
 });
 

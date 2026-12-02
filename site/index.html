@@ -185,7 +185,10 @@
             </div>
           </label>
           <label class="input-box">
-            <span class="row-between"><span>税费 + 装修家具</span><em id="extraPctHint" class="hint-pct">约8.7%</em></span>
+            <span class="row-between">
+              <span>税费 + 装修家具</span>
+              <button id="autoExtraChip" type="button" class="mini-tag-btn active">随总价约8.5%</button>
+            </span>
             <div class="input-wrap">
               <input id="inExtra" type="number" step="1" min="0" value="26" class="clean-input">
               <em class="suffix">万</em>
@@ -206,6 +209,13 @@
             </div>
           </label>
           <label class="input-box">
+            <span>每月公积金冲还贷（选填）</span>
+            <div class="input-wrap">
+              <input id="inFundOffset" type="number" step="0.05" min="0" value="0" class="clean-input">
+              <em class="suffix">万</em>
+            </div>
+          </label>
+          <label class="input-box">
             <span>固定月支出（水电煤等）</span>
             <div class="input-wrap">
               <input id="inMandatory" type="number" step="0.1" min="0" value="0.7" class="clean-input">
@@ -220,6 +230,7 @@
             </div>
           </label>
         </div>
+        <p class="caliber-hint">口径提示：固定支出请扣掉买房后不再交的房租，补上新房物业费/车位费/取暖费；税后月薪不含双边公积金时，可将可冲还贷金额填入上方「每月公积金冲还贷」。</p>
 
         <!-- Bidirectional Reserve-to-Down Linkage -->
         <div class="sub-panel">
@@ -231,6 +242,7 @@
             <button id="lockReserveBtn" type="button" class="m-chip">联动首付：关</button>
           </div>
           <input id="slReserve" type="range" min="0" max="120" step="5" value="20" class="smooth-slider" aria-label="应急现金底线滑块">
+          <div id="safeBudgetHint" class="budget-hint">安全看房总价上限：约 300 万</div>
           <div id="alignDownBanner" class="align-banner" hidden>
             <span id="alignDownMsg">当前首付超出安全上限</span>
             <button id="alignDownBtn" type="button" class="align-btn">一键调低首付</button>
@@ -282,9 +294,10 @@
             <div id="careerBody" class="risk-body">
               <div class="chip-line">
                 <span class="small-muted">变化幅度：</span>
-                <button type="button" data-cmode="drop40" class="cmode-btn m-chip amber-active">主收入降 40%</button>
-                <button type="button" data-cmode="drop60" class="cmode-btn m-chip">主收入降 60%</button>
-                <button type="button" data-cmode="spouse0" class="cmode-btn m-chip">一方收入归零</button>
+                <button type="button" data-cmode="drop40" class="cmode-btn m-chip amber-active">主降 40%</button>
+                <button type="button" data-cmode="drop60" class="cmode-btn m-chip">主降 60%</button>
+                <button id="spouseZeroBtn" type="button" data-cmode="spouse0" class="cmode-btn m-chip">伴侣归零</button>
+                <button type="button" data-cmode="primary0" class="cmode-btn m-chip">主收入归零</button>
               </div>
               <div class="chip-line">
                 <span class="small-muted">发生时间：</span>
@@ -360,6 +373,11 @@
                 <button type="button" data-rhike="0.5" class="rhike-btn m-chip amber-active">+0.5%</button>
                 <button type="button" data-rhike="1.0" class="rhike-btn m-chip">+1.0%</button>
               </div>
+              <div class="chip-line">
+                <span class="small-muted">生效时间：</span>
+                <button type="button" data-rmonth="1" class="rmonth-btn m-chip amber-active">第 1 月起（保守）</button>
+                <button type="button" data-rmonth="12" class="rmonth-btn m-chip">第 12 月重定价</button>
+              </div>
             </div>
           </div>
         </div>
@@ -405,6 +423,22 @@
               <div class="compare-title">AI Skill 深度对话擅长</div>
               <p class="small-light">处理卖旧买新置换、多孩跨阶段学费、学区与职业转折耦合；会反问纠偏并为你定制多套 3–10 年方案。</p>
             </div>
+          </div>
+          <div class="grid-2-ai">
+            <label class="input-box">
+              <span>当前月租金（选填，供 AI 算租买对比）</span>
+              <div class="input-wrap">
+                <input id="inCurrentRent" type="number" step="500" min="0" placeholder="如 5000" class="clean-input">
+                <em class="suffix">元</em>
+              </div>
+            </label>
+            <label class="input-box">
+              <span>年终奖 / 年大额收支（选填，供 AI 评估）</span>
+              <div class="input-wrap">
+                <input id="inAnnualBonus" type="number" step="1" min="0" placeholder="如 10" class="clean-input">
+                <em class="suffix">万</em>
+              </div>
+            </label>
           </div>
           <div class="skill-actions">
             <button type="button" class="copy-ai-trigger btn-white">复制「当前数据 + AI Skill 提示词」</button>

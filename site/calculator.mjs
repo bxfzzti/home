@@ -1,5 +1,7 @@
 export {
   APP_NAME,
+  MIN_DOWN_RATIO,
+  DEFAULT_EXTRA_RATIO,
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
@@ -9,6 +11,8 @@ export {
   formatWan,
   number,
   loan,
+  estimateExtraCost,
+  estimateSafeMaxPrice,
   normalizeInput,
   calculate,
   buildViewModel,
