@@ -5,6 +5,12 @@ export const APP_NAME = '房贷现金流计算器';
 export const MIN_DOWN_RATIO = 0.15;
 export const DEFAULT_EXTRA_RATIO = 0.085;
 
+export const EXTRA_PRESETS = Object.freeze([
+  { id: 'new', label: '精装新房 4%', shortLabel: '新房4%', ratio: 0.04 },
+  { id: 'second', label: '二手简装 8.5%', shortLabel: '二手8.5%', ratio: 0.085 },
+  { id: 'rough', label: '毛坯全装 12%', shortLabel: '毛坯12%', ratio: 0.12 },
+]);
+
 export const DEFAULT_INPUT = Object.freeze({
   price: 300,
   down: 100,
@@ -17,11 +23,12 @@ export const DEFAULT_INPUT = Object.freeze({
   cash: 150,
   extra: 26,
   autoExtra: true,
+  extraPreset: 'second', // 'new' | 'second' | 'rough' | 'custom'
   fees: 6,
   renovation: 20,
   primaryInc: 1.6,
   spouseInc: 0.9,
-  fundOffset: 0, // 每月双边公积金冲还贷（万元/月）
+  fundOffset: 0,
   income: 2.5,
   mandatory: 0.7,
   flex: 0.3,
@@ -33,7 +40,7 @@ export const DEFAULT_INPUT = Object.freeze({
   careerMode: 'drop40', // 'drop40' | 'drop60' | 'spouse0' | 'primary0'
   careerMonth: 1,
   eduOn: false,
-  eduTier: 0.35, // 0.15 | 0.35 | 0.80
+  eduTier: 0.35,
   eduKids: 1,
   eduMonth: 1,
   oneOffOn: false,
@@ -41,9 +48,9 @@ export const DEFAULT_INPUT = Object.freeze({
   oneOffMonth: 12,
   rateOn: false,
   rateHike: 0.5,
-  rateMonth: 1, // 1 | 12
-  currentRent: '', // 选填：当前月租金（元），用于打包给 AI 做租买对比
-  annualBonus: '', // 选填：年终奖/年固定大额收支备注（万元），用于打包给 AI
+  rateMonth: 1,
+  currentRent: '',
+  annualBonus: '',
 });
 
 export const LOAN_TYPES = Object.freeze([
@@ -88,6 +95,7 @@ const SHARE_KEYS = [
   'cash',
   'extra',
   'autoExtra',
+  'extraPreset',
   'primaryInc',
   'spouseInc',
   'fundOffset',
@@ -177,10 +185,16 @@ export function loan(principal, rate, years, method = 'annuity') {
   return { payments, interest };
 }
 
-export function estimateExtraCost(price) {
+export function getExtraRatio(presetId) {
+  const found = EXTRA_PRESETS.find((x) => x.id === presetId);
+  return found ? found.ratio : DEFAULT_EXTRA_RATIO;
+}
+
+export function estimateExtraCost(price, presetOrRatio = DEFAULT_EXTRA_RATIO) {
   const p = Number(price);
   if (!Number.isFinite(p) || p <= 0) return 0;
-  return Math.max(1, Math.round(p * DEFAULT_EXTRA_RATIO));
+  const ratio = typeof presetOrRatio === 'string' ? getExtraRatio(presetOrRatio) : Number(presetOrRatio) || DEFAULT_EXTRA_RATIO;
+  return Math.max(1, Math.round(p * ratio));
 }
 
 function toBool(v, fallback = false) {
@@ -196,6 +210,7 @@ export function normalizeInput(raw = {}) {
   if (raw.extra === undefined && (raw.fees !== undefined || raw.renovation !== undefined)) {
     p.extra = (Number(raw.fees ?? p.fees) || 0) + (Number(raw.renovation ?? p.renovation) || 0);
     p.autoExtra = false;
+    p.extraPreset = 'custom';
   }
   if (raw.primaryInc === undefined && raw.spouseInc === undefined && raw.income !== undefined) {
     p.primaryInc = Number(raw.income) || 0;
@@ -215,7 +230,6 @@ export function normalizeInput(raw = {}) {
   const extraNum = Number(p.extra);
   const reserveNum = Number(p.reserve);
 
-  // Enforce 15% minimum down payment floor when lockReserveToDown is active
   if (p.lockReserveToDown && Number.isFinite(priceNum) && priceNum > 0 && Number.isFinite(cashNum)) {
     const minDown = Math.ceil(priceNum * MIN_DOWN_RATIO);
     const rawSafeMax = Math.round(
@@ -235,8 +249,8 @@ export function normalizeInput(raw = {}) {
     p.fund = Math.max(0, total);
   }
 
-  p.income = (Number(p.primaryInc) || 0) + (Number(p.spouseInc) || 0);
-  p.expenses = (Number(p.mandatory) || 0) + (Number(p.flex) || 0);
+  p.income = Number(((Number(p.primaryInc) || 0) + (Number(p.spouseInc) || 0)).toFixed(2));
+  p.expenses = Number(((Number(p.mandatory) || 0) + (Number(p.flex) || 0)).toFixed(2));
   return p;
 }
 
@@ -297,13 +311,11 @@ export function calculate(input) {
   };
 }
 
-// Binary search maximum affordable house price satisfying:
-// 1. At least 15% down payment while keeping cash - down - extra(P) >= reserve
-// 2. Resulting out-of-pocket monthly payment <= totalInc * 35%
 export function estimateSafeMaxPrice({
   cash,
   extra,
   autoExtra,
+  extraPreset = 'second',
   reserve,
   totalInc,
   fundOffset,
@@ -315,16 +327,17 @@ export function estimateSafeMaxPrice({
   fundQuota,
 }) {
   const maxPmtAllowed = totalInc * 10000 * 0.35;
+  const safeFundQuota = Number.isFinite(Number(fundQuota)) ? Math.max(0, Number(fundQuota)) : 80;
   function feasible(P) {
     if (P <= 0) return true;
-    const ext = autoExtra ? estimateExtraCost(P) : extra;
+    const ext = autoExtra ? estimateExtraCost(P, extraPreset) : extra;
     const availForDown = cash - ext - reserve;
     const minDown = P * MIN_DOWN_RATIO;
     if (availForDown < minDown) return false;
     const downUsed = Math.min(P, availForDown);
     const totalLoan = Math.max(0, P - downUsed);
     if (totalLoan === 0) return true;
-    const fLoan = type === 'bank' ? 0 : type === 'fund' ? totalLoan : Math.min(totalLoan, fundQuota);
+    const fLoan = type === 'bank' ? 0 : type === 'fund' ? totalLoan : Math.min(totalLoan, safeFundQuota);
     const bLoan = totalLoan - fLoan;
     const fPmt = fLoan > 0 ? loan(fLoan * 10000, fundRate, years, method).payments[0].payment : 0;
     const bPmt = bLoan > 0 ? loan(bLoan * 10000, bankRate, years, method).payments[0].payment : 0;
@@ -341,6 +354,51 @@ export function estimateSafeMaxPrice({
     else hi = mid;
   }
   return Math.floor(lo / 5) * 5;
+}
+
+export function buildBudgetGuide(rawInput) {
+  const input = normalizeInput(rawInput);
+  const cash = Math.max(0, Number(input.cash) || 0);
+  const reserve = Math.max(0, Number(input.reserve) || 0);
+  const totalInc = Math.max(0, Number(input.income) || 0);
+  const expenses = Math.max(0, Number(input.expenses) || 0);
+  const fundOffset = Math.max(0, Number(input.fundOffset) || 0);
+  const fundQuota = Number.isFinite(Number(input.fund)) ? Math.max(0, Number(input.fund)) : 80;
+  const preset = input.autoExtra ? input.extraPreset : 'second';
+
+  const safeMaxPrice = estimateSafeMaxPrice({
+    cash,
+    extra: Number(input.extra) || 0,
+    autoExtra: true,
+    extraPreset: preset,
+    reserve,
+    totalInc,
+    fundOffset,
+    type: input.type,
+    method: input.method,
+    years: Number(input.years) || 30,
+    bankRate: Number(input.bankRate) || 3.1,
+    fundRate: Number(input.fundRate) || 2.6,
+    fundQuota,
+  });
+
+  const estExtra = safeMaxPrice > 0 ? estimateExtraCost(safeMaxPrice, preset) : 0;
+  const minDown = safeMaxPrice > 0 ? Math.ceil(safeMaxPrice * MIN_DOWN_RATIO) : 0;
+  const maxSafeDown = safeMaxPrice > 0 ? Math.max(minDown, Math.min(safeMaxPrice, Math.round(cash - estExtra - reserve))) : 0;
+  const monthlyCap = Math.round(totalInc * 10000 * 0.35);
+  const maxSustainablePmt = Math.max(0, Math.round((totalInc - expenses) * 10000));
+
+  return {
+    safeMaxPrice,
+    estExtra,
+    minDown,
+    maxSafeDown,
+    monthlyCap,
+    monthlyCapText: formatYuan(monthlyCap),
+    maxSustainablePmtText: formatYuan(maxSustainablePmt),
+    downRangeText: safeMaxPrice > 0 ? `${minDown} 万（15%）— ${maxSafeDown} 万` : '暂不足 15% 首付',
+    feasible: safeMaxPrice >= 30,
+  };
 }
 
 export function buildViewModel(rawInput) {
@@ -364,12 +422,13 @@ export function buildViewModel(rawInput) {
     if (down > price) throw Error('首付金额不能超过房屋总价');
 
     const totalLoan = Math.max(0, price - down);
+    const fundQuota = Number.isFinite(Number(input.fund)) ? Math.max(0, Number(input.fund)) : 80;
     const fundLoan =
       input.type === 'bank'
         ? 0
         : input.type === 'fund'
           ? totalLoan
-          : Math.min(totalLoan, number(input.fund, '公积金贷款'));
+          : Math.min(totalLoan, fundQuota);
     const bankLoan = totalLoan - fundLoan;
 
     const fundRes = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, input.method);
@@ -378,6 +437,20 @@ export function buildViewModel(rawInput) {
     const firstPmt = payments[0] || 0;
     const lastPmt = payments[payments.length - 1] || 0;
     const interest = fundRes.interest + bankRes.interest;
+
+    // 5-year early-exit truth (zero extra inputs!)
+    const months5y = Math.min(60, payments.length);
+    let principalPaid5y = 0;
+    for (let i = 0; i < months5y; i++) {
+      principalPaid5y += (fundRes.payments[i]?.principal || 0) + (bankRes.payments[i]?.principal || 0);
+    }
+    const remainingDebt5y = Math.max(0, totalLoan * 10000 - principalPaid5y);
+    const fiveYearTruth =
+      totalLoan <= 0
+        ? '全款购房，无贷款余额。'
+        : years <= 5
+          ? `贷款期限 ${years} 年，5 年内本金已全部还清。`
+          : `若 5 年后换房卖房，届时仍欠银行约 ${formatWan(remainingDebt5y)}（前 5 年仅还本金 ${formatWan(principalPaid5y)}）`;
 
     const fundOffsetYuan = fundOffset * 10000;
     const effectiveFirstPmt = Math.max(0, firstPmt - fundOffsetYuan);
@@ -394,7 +467,6 @@ export function buildViewModel(rawInput) {
     const eduMonth = Math.max(1, Math.round(Number(input.eduMonth) || 1));
     const eduMonthly = eduTier * eduKids;
 
-    // NORMAL baseline excludes incremental stress-scenario education shock
     const mandatoryMonthly = mandatory * 10000 + firstPmt;
     const normalOutOfPocketMonthly = (mandatory + flex) * 10000 + effectiveFirstPmt;
     const monthlySurplus = totalInc * 10000 - normalOutOfPocketMonthly;
@@ -403,18 +475,17 @@ export function buildViewModel(rawInput) {
     const pmtShare = totalInc > 0 ? Math.round((effectiveFirstPmt / (totalInc * 10000)) * 100) : 100;
     const reserveYuan = reserve * 10000;
 
-    // P0 fix #2: Minimum 15% down payment floor
     const minDown = Math.ceil(price * MIN_DOWN_RATIO);
     const rawSafeMaxDown = Math.round(cash - extra - reserve);
     const belowMinDown = rawSafeMaxDown < minDown;
     const safeMaxDown = Math.max(0, Math.min(price, rawSafeMaxDown));
     const overSafeDown = Math.max(0, Math.round(down - safeMaxDown));
 
-    // P2 fix #1: Safe max house budget reverse-calculation
     const safeMaxPrice = estimateSafeMaxPrice({
       cash,
       extra,
       autoExtra: input.autoExtra,
+      extraPreset: input.extraPreset,
       reserve,
       totalInc,
       fundOffset,
@@ -423,10 +494,9 @@ export function buildViewModel(rawInput) {
       years,
       bankRate,
       fundRate,
-      fundQuota: Number(input.fund) || 80,
+      fundQuota,
     });
 
-    // Shocks
     const careerMonth = Math.max(1, Math.round(Number(input.careerMonth) || 1));
     const oneOffAmt = Math.max(0, Number(input.oneOffAmt) || 10);
     const oneOffMonth = Math.max(1, Math.round(Number(input.oneOffMonth) || 12));
@@ -436,11 +506,9 @@ export function buildViewModel(rawInput) {
     const fHike = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, input.method);
     const bHike = loan(bankLoan * 10000, input.type === 'fund' ? 0 : bankRate + (input.rateOn ? rateHike : 0), years, input.method);
 
-    // P0 fix #1: Explicit careerMode (drop40 | drop60 | spouse0 | primary0)
     const effectiveCareerMode =
       input.careerMode === 'spouse0' && spouseInc <= 0 ? 'primary0' : input.careerMode;
 
-    // P0 fix #3: eduOn ONLY impacts STRESS and SEVERE (never mutates NORMAL baseline!)
     function simPath(kind) {
       let c = remaining;
       const values = [c];
@@ -534,6 +602,13 @@ export function buildViewModel(rawInput) {
           ? `公积金 ${fundLoan}万`
           : `商贷 ${bankLoan}万 + 公积金 ${fundLoan}万`;
 
+    const loanPlanSummary =
+      input.type === 'bank'
+        ? `商贷 · ${years}年 · ${bankRate}% · ${input.method === 'annuity' ? '等额本息' : '等额本金'}`
+        : input.type === 'fund'
+          ? `公积金 · ${years}年 · ${fundRate}% · ${input.method === 'annuity' ? '等额本息' : '等额本金'}`
+          : `组合贷 · ${years}年 · 商${bankRate}% / 公${fundRate}% · ${input.method === 'annuity' ? '等额本息' : '等额本金'}`;
+
     const labels = ['正常情况', `叠加所选风险（${activeCount}项）`, '极端断收（仅留固定支出）'];
     const scenarioNotes = rawPaths.map((s, idx) => ({
       label: labels[idx],
@@ -601,12 +676,12 @@ export function buildViewModel(rawInput) {
 
     const showAlignDown = !input.lockReserveToDown && !belowMinDown && overSafeDown > 0;
     const maxDownHint = belowMinDown
-      ? `按当前现金与底线，已不足 15% 最低首付（至少需 ${minDown} 万）；建议看房总价上限控制在约 ${safeMaxPrice} 万以内，或下调应急底线。`
+      ? `按当前现金与底线，已不足 15% 最低首付（至少需 ${minDown} 万）；建议总价控制在约 ${safeMaxPrice} 万以内，或下调底线。`
       : `按此底线，最多可掏首付 ${safeMaxDown} 万（现金 ${cash} − 税装 ${extra} − 底线 ${reserve}）`;
 
     const safeBudgetHint =
       safeMaxPrice > 0
-        ? `安全看房总价上限：约 ${safeMaxPrice} 万（同时满足 ≥15% 首付 + 留足 ${reserve} 万底线 + 月供不超收入 35%）`
+        ? `安全看房总价上限：约 ${safeMaxPrice} 万（满足 ≥15% 首付 + 留足 ${reserve} 万底线 + 月供 ≤ 收入35%）`
         : `按当前现金与底线暂难同时满足 15% 首付与 ${reserve} 万应急底线，建议先积累现金或调整预算`;
 
     const replanNote =
@@ -635,6 +710,8 @@ export function buildViewModel(rawInput) {
         effectiveFirstPmt,
         last: lastPmt,
         interest,
+        principalPaid5y,
+        remainingDebt5y,
         monthlyNet: monthlySurplus,
         runwayMonths,
         highIncDep,
@@ -652,6 +729,7 @@ export function buildViewModel(rawInput) {
       },
       display: {
         payLabel: `${input.method === 'principal' ? '首月还款 · 等额本金' : '每月还款 · 等额本息'} · ${years}年`,
+        loanPlanSummary,
         monthlyText: formatYuan(firstPmt),
         effectiveMonthlyText: formatYuan(effectiveFirstPmt),
         hasFundOffset: fundOffset > 0,
@@ -665,11 +743,12 @@ export function buildViewModel(rawInput) {
               }`,
         totalLoanText: `贷款本金 ${totalLoan} 万`,
         interestText: `全期利息 ${formatWan(interest)}`,
+        fiveYearTruth,
         principalPct: Number(principalPct.toFixed(1)),
         interestPct: Number((100 - principalPct).toFixed(1)),
         downPct,
         hasSpouse: spouseInc > 0,
-        extraPctText: price > 0 ? `约${((extra / price) * 100).toFixed(1)}%` : '',
+        extraPctText: price > 0 ? `${((extra / price) * 100).toFixed(1)}%` : '',
         maxDownHint,
         safeBudgetHint,
         belowMinDown,
@@ -734,6 +813,23 @@ export function buildViewModel(rawInput) {
   }
 }
 
+export function buildCompareSnapshot(rawInput, vmOrNull, label = '') {
+  const vm = vmOrNull && vmOrNull.display ? vmOrNull : buildViewModel(rawInput);
+  if (!vm.ok) return null;
+  const { input, display } = vm;
+  return {
+    id: `${input.price}-${input.down}-${input.type}-${input.method}-${input.years}-${Date.now()}`,
+    label: label || `${input.price}万 · 首付${display.downPct}%`,
+    priceDownText: `${input.price}万 / 首付${input.down}万`,
+    monthlyText: display.hasFundOffset ? `实掏 ${display.effectiveMonthlyText}元` : `${display.monthlyText}元`,
+    remainingText: display.remainingText,
+    runwayText: display.runwayText,
+    risk: display.risk,
+    riskText: display.riskText,
+    query: encodeShareQuery(input),
+  };
+}
+
 export function buildSummaryText(rawInput, vmOrResult, options = {}) {
   const vm = vmOrResult && vmOrResult.display ? vmOrResult : buildViewModel(rawInput);
   if (!vm.ok) return vm.error;
@@ -744,8 +840,9 @@ export function buildSummaryText(rawInput, vmOrResult, options = {}) {
     `${APP_NAME} · 条件测算摘要`,
     now,
     `房屋总价：${input.price}万 · 首付：${input.down}万（${display.downPct}%）· 贷款：${Math.max(0, input.price - input.down)}万`,
-    `贷款方式：${input.type === 'bank' ? '商贷' : input.type === 'fund' ? '公积金' : '组合贷'} · ${input.method === 'annuity' ? '等额本息' : '等额本金'} · ${input.years}年（商贷${input.bankRate}% / 公积金${input.fundRate}%）`,
+    `贷款方式：${display.loanPlanSummary}`,
     `${display.payLabel}：${display.monthlyText} 元/月${input.fundOffset > 0 ? `（公积金冲还贷 ${input.fundOffset}万/月，实掏 ${display.effectiveMonthlyText} 元）` : ''} · 全期利息：${formatWan(result.interest)}`,
+    display.fiveYearTruth,
     `手头现金：${input.cash}万 · 税费装修：${input.extra}万 · 买完手里还剩：${display.remainingText}`,
     `家庭月收入：主${input.primaryInc}万 + 伴侣${input.spouseInc}万 · 固定支出${input.mandatory}万 + 浮动${input.flex}万`,
     `完全没收入能撑：${display.runwayText} · 安全看房总价上限：约 ${result.safeMaxPrice} 万 · 综合判定：${display.riskText}`,
@@ -830,6 +927,11 @@ export function decodeShareQuery(query) {
       }
     } else if (k === 'careerMode') {
       if (['drop40', 'drop60', 'spouse0', 'primary0'].includes(map[k])) {
+        out[k] = map[k];
+        matched++;
+      }
+    } else if (k === 'extraPreset') {
+      if (['new', 'second', 'rough', 'custom'].includes(map[k])) {
         out[k] = map[k];
         matched++;
       }

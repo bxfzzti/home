@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   APP_NAME,
+  EXTRA_PRESETS,
   loan,
+  estimateExtraCost,
   calculate,
   buildViewModel,
+  buildBudgetGuide,
+  buildCompareSnapshot,
   buildSummaryText,
   buildAiSkillPrompt,
   formatWan,
@@ -263,4 +267,45 @@ test('web and miniprogram cores produce identical v7 view models and summaries',
       );
     }
   }
+});
+
+
+test('v8: fundQuota=0 does not fall back to 80w', () => {
+  const mixedZero = buildViewModel({ ...DEFAULT_INPUT, type: 'mixed', fund: 0 });
+  const pureBank = buildViewModel({ ...DEFAULT_INPUT, type: 'bank' });
+  assert.equal(mixedZero.result.fund, 0);
+  assert.equal(mixedZero.result.bank, 2000000);
+  assert.ok(Math.abs(mixedZero.result.first - pureBank.result.first) < 0.01);
+});
+
+test('v8: 5-year early-exit truth sums to total loan principal', () => {
+  const vm = buildViewModel(DEFAULT_INPUT);
+  assert.ok(Math.abs((vm.result.principalPaid5y + vm.result.remainingDebt5y) - vm.result.total) < 1);
+  assert.ok(vm.display.fiveYearTruth.includes('若 5 年后换房卖房，届时仍欠银行约'));
+  assert.ok(vm.display.fiveYearTruth.includes('前 5 年仅还本金'));
+});
+
+test('v8: 3-tier EXTRA_PRESETS compute 4% / 8.5% / 12% accurately', () => {
+  assert.equal(EXTRA_PRESETS.length, 3);
+  assert.equal(estimateExtraCost(300, 'new'), 12);
+  assert.equal(estimateExtraCost(300, 'second'), 26);
+  assert.equal(estimateExtraCost(300, 'rough'), 36);
+});
+
+test('v8: buildBudgetGuide and buildCompareSnapshot match across web and miniprogram', () => {
+  const webGuide = buildBudgetGuide({ ...DEFAULT_INPUT, cash: 150, primaryInc: 1.6, spouseInc: 0.9, reserve: 20 });
+  const mpGuide = mpCore.buildBudgetGuide({ ...DEFAULT_INPUT, cash: 150, primaryInc: 1.6, spouseInc: 0.9, reserve: 20 });
+  assert.deepEqual(webGuide, mpGuide);
+  assert.equal(webGuide.feasible, true);
+  assert.ok(webGuide.safeMaxPrice >= 200 && webGuide.safeMaxPrice <= 400);
+
+  const lowCash = buildBudgetGuide({ ...DEFAULT_INPUT, cash: 20, reserve: 20 });
+  assert.equal(lowCash.feasible, false);
+
+  const snap = buildCompareSnapshot(DEFAULT_INPUT);
+  assert.ok(snap.priceDownText.includes('300万'));
+  assert.ok(snap.monthlyText.includes('8,327元'));
+  const restored = decodeShareQuery(snap.query);
+  assert.equal(Number(restored.price), 300);
+  assert.equal(Number(restored.down), 100);
 });
