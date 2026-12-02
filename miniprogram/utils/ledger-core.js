@@ -3,13 +3,6 @@
 
 const APP_NAME = '房贷现金流计算器';
 const MIN_DOWN_RATIO = 0.15;
-const DEFAULT_EXTRA_RATIO = 0.085;
-
-const EXTRA_PRESETS = Object.freeze([
-  { id: 'new', label: '精装新房 4%', shortLabel: '新房4%', ratio: 0.04 },
-  { id: 'second', label: '二手简装 8.5%', shortLabel: '二手8.5%', ratio: 0.085 },
-  { id: 'rough', label: '毛坯全装 12%', shortLabel: '毛坯12%', ratio: 0.12 },
-]);
 
 const DEFAULT_INPUT = Object.freeze({
   price: 300,
@@ -22,8 +15,6 @@ const DEFAULT_INPUT = Object.freeze({
   method: 'annuity',
   cash: 150,
   extra: 26,
-  autoExtra: true,
-  extraPreset: 'second', // 'new' | 'second' | 'rough' | 'custom'
   fees: 6,
   renovation: 20,
   primaryInc: 1.6,
@@ -94,8 +85,6 @@ const SHARE_KEYS = [
   'method',
   'cash',
   'extra',
-  'autoExtra',
-  'extraPreset',
   'primaryInc',
   'spouseInc',
   'fundOffset',
@@ -117,7 +106,7 @@ const SHARE_KEYS = [
   'rateMonth',
 ];
 
-const BOOL_KEYS = new Set(['lockReserveToDown', 'autoExtra', 'careerOn', 'eduOn', 'oneOffOn', 'rateOn']);
+const BOOL_KEYS = new Set(['lockReserveToDown', 'careerOn', 'eduOn', 'oneOffOn', 'rateOn']);
 
 function addCommas(intPart) {
   return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -185,18 +174,6 @@ function loan(principal, rate, years, method = 'annuity') {
   return { payments, interest };
 }
 
-function getExtraRatio(presetId) {
-  const found = EXTRA_PRESETS.find((x) => x.id === presetId);
-  return found ? found.ratio : DEFAULT_EXTRA_RATIO;
-}
-
-function estimateExtraCost(price, presetOrRatio = DEFAULT_EXTRA_RATIO) {
-  const p = Number(price);
-  if (!Number.isFinite(p) || p <= 0) return 0;
-  const ratio = typeof presetOrRatio === 'string' ? getExtraRatio(presetOrRatio) : Number(presetOrRatio) || DEFAULT_EXTRA_RATIO;
-  return Math.max(1, Math.round(p * ratio));
-}
-
 function toBool(v, fallback = false) {
   if (typeof v === 'boolean') return v;
   if (v === '1' || v === 'true' || v === 1) return true;
@@ -209,8 +186,6 @@ function normalizeInput(raw = {}) {
 
   if (raw.extra === undefined && (raw.fees !== undefined || raw.renovation !== undefined)) {
     p.extra = (Number(raw.fees ?? p.fees) || 0) + (Number(raw.renovation ?? p.renovation) || 0);
-    p.autoExtra = false;
-    p.extraPreset = 'custom';
   }
   if (raw.primaryInc === undefined && raw.spouseInc === undefined && raw.income !== undefined) {
     p.primaryInc = Number(raw.income) || 0;
@@ -314,8 +289,6 @@ function calculate(input) {
 function estimateSafeMaxPrice({
   cash,
   extra,
-  autoExtra,
-  extraPreset = 'second',
   reserve,
   totalInc,
   fundOffset,
@@ -328,10 +301,11 @@ function estimateSafeMaxPrice({
 }) {
   const maxPmtAllowed = totalInc * 10000 * 0.35;
   const safeFundQuota = Number.isFinite(Number(fundQuota)) ? Math.max(0, Number(fundQuota)) : 80;
+  const fixedExtra = Math.max(0, Number(extra) || 0);
+  const availForDown = cash - fixedExtra - reserve;
+
   function feasible(P) {
     if (P <= 0) return true;
-    const ext = autoExtra ? estimateExtraCost(P, extraPreset) : extra;
-    const availForDown = cash - ext - reserve;
     const minDown = P * MIN_DOWN_RATIO;
     if (availForDown < minDown) return false;
     const downUsed = Math.min(P, availForDown);
@@ -359,18 +333,16 @@ function estimateSafeMaxPrice({
 function buildBudgetGuide(rawInput) {
   const input = normalizeInput(rawInput);
   const cash = Math.max(0, Number(input.cash) || 0);
+  const extra = Math.max(0, Number(input.extra) || 0);
   const reserve = Math.max(0, Number(input.reserve) || 0);
   const totalInc = Math.max(0, Number(input.income) || 0);
   const expenses = Math.max(0, Number(input.expenses) || 0);
   const fundOffset = Math.max(0, Number(input.fundOffset) || 0);
   const fundQuota = Number.isFinite(Number(input.fund)) ? Math.max(0, Number(input.fund)) : 80;
-  const preset = input.autoExtra ? input.extraPreset : 'second';
 
   const safeMaxPrice = estimateSafeMaxPrice({
     cash,
-    extra: Number(input.extra) || 0,
-    autoExtra: true,
-    extraPreset: preset,
+    extra,
     reserve,
     totalInc,
     fundOffset,
@@ -382,15 +354,14 @@ function buildBudgetGuide(rawInput) {
     fundQuota,
   });
 
-  const estExtra = safeMaxPrice > 0 ? estimateExtraCost(safeMaxPrice, preset) : 0;
   const minDown = safeMaxPrice > 0 ? Math.ceil(safeMaxPrice * MIN_DOWN_RATIO) : 0;
-  const maxSafeDown = safeMaxPrice > 0 ? Math.max(minDown, Math.min(safeMaxPrice, Math.round(cash - estExtra - reserve))) : 0;
+  const maxSafeDown = safeMaxPrice > 0 ? Math.max(minDown, Math.min(safeMaxPrice, Math.round(cash - extra - reserve))) : 0;
   const monthlyCap = Math.round(totalInc * 10000 * 0.35);
   const maxSustainablePmt = Math.max(0, Math.round((totalInc - expenses) * 10000));
 
   return {
     safeMaxPrice,
-    estExtra,
+    estExtra: extra,
     minDown,
     maxSafeDown,
     monthlyCap,
@@ -484,8 +455,6 @@ function buildViewModel(rawInput) {
     const safeMaxPrice = estimateSafeMaxPrice({
       cash,
       extra,
-      autoExtra: input.autoExtra,
-      extraPreset: input.extraPreset,
       reserve,
       totalInc,
       fundOffset,
@@ -930,11 +899,6 @@ function decodeShareQuery(query) {
         out[k] = map[k];
         matched++;
       }
-    } else if (k === 'extraPreset') {
-      if (['new', 'second', 'rough', 'custom'].includes(map[k])) {
-        out[k] = map[k];
-        matched++;
-      }
     } else if (BOOL_KEYS.has(k)) {
       out[k] = toBool(map[k], DEFAULT_INPUT[k]);
       matched++;
@@ -952,8 +916,6 @@ function decodeShareQuery(query) {
 module.exports = {
   APP_NAME,
   MIN_DOWN_RATIO,
-  DEFAULT_EXTRA_RATIO,
-  EXTRA_PRESETS,
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
@@ -963,8 +925,6 @@ module.exports = {
   formatWan,
   number,
   loan,
-  getExtraRatio,
-  estimateExtraCost,
   normalizeInput,
   calculate,
   estimateSafeMaxPrice,

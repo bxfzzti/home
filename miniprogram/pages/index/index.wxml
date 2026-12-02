@@ -65,23 +65,30 @@
         </view>
       </view>
 
-      <view class="grid-3">
+      <view class="grid-2">
         <view class="input-box">
-          <text class="input-label">手头现金</text>
+          <text class="input-label">手头可用现金</text>
           <view class="input-wrap">
             <input class="clean-input" type="digit" value="{{form.cash}}" data-field="cash" bindinput="onFieldInput" />
             <text class="suffix">万</text>
           </view>
         </view>
         <view class="input-box">
-          <text class="input-label">全家月收入</text>
+          <text class="input-label">税费 + 装修预算</text>
+          <view class="input-wrap">
+            <input class="clean-input" type="digit" placeholder="含契税/中介/装修，可填 0" value="{{form.extra}}" data-field="extra" bindinput="onFieldInput" />
+            <text class="suffix">万</text>
+          </view>
+        </view>
+        <view class="input-box">
+          <text class="input-label">全家月收入（税后）</text>
           <view class="input-wrap">
             <input class="clean-input" type="digit" value="{{totalIncome}}" bindinput="onTotalIncomeInput" />
             <text class="suffix">万</text>
           </view>
         </view>
         <view class="input-box">
-          <text class="input-label">月日常开销</text>
+          <text class="input-label">每月日常开销</text>
           <view class="input-wrap">
             <input class="clean-input" type="digit" value="{{totalExpenses}}" bindinput="onTotalExpensesInput" />
             <text class="suffix">万</text>
@@ -99,16 +106,6 @@
             data-reserve="{{item}}"
             bindtap="onReservePresetTap"
           >{{item}}万</view>
-        </view>
-        <view class="chip-row">
-          <text class="small-muted">税装档位：</text>
-          <view
-            wx:for="{{extraPresets}}"
-            wx:key="id"
-            class="m-chip {{form.autoExtra && form.extraPreset === item.id ? 'active' : ''}}"
-            data-preset="{{item.id}}"
-            bindtap="onExtraPresetTap"
-          >{{item.shortLabel}}</view>
         </view>
       </view>
 
@@ -332,6 +329,14 @@
           </view>
 
           <view class="input-box">
+            <text class="input-label">税费 + 装修预算</text>
+            <view class="input-wrap">
+              <input class="clean-input" type="digit" placeholder="含契税/中介/装修，可填 0" value="{{form.extra}}" data-field="extra" bindinput="onFieldInput" />
+              <text class="suffix">万</text>
+            </view>
+          </view>
+
+          <view class="input-box">
             <view class="row-between">
               <text class="input-label">全家月收入（税后）</text>
               <text class="help-dot" data-help="income" bindtap="onToggleHelp">?</text>
@@ -354,36 +359,23 @@
             </view>
             <text wx:if="{{showHelpExpenses}}" class="micro-tip">不含新房贷；请扣掉买房后不再交的房租，补上物业费/车位费。</text>
           </view>
-
-          <view class="input-box">
-            <view class="row-between">
-              <text class="input-label">想留应急底线</text>
-              <text class="mini-tag-btn {{form.lockReserveToDown ? 'active' : ''}}" bindtap="onToggleLockReserve">
-                {{form.lockReserveToDown ? '联动首付：开' : '联动首付：关'}}
-              </text>
-            </view>
-            <view class="stepper-mini">
-              <view class="step-mini-btn" data-field="reserve" data-delta="-5" bindtap="onStepTap">−</view>
-              <view class="step-mini-wrap">
-                <input class="clean-input center-input" type="digit" value="{{form.reserve}}" data-field="reserve" bindinput="onFieldInput" />
-                <text class="suffix">万</text>
-              </view>
-              <view class="step-mini-btn" data-field="reserve" data-delta="5" bindtap="onStepTap">+</view>
-            </view>
-          </view>
         </view>
 
-        <!-- 3-TIER TAX/RENO + RESERVE QUICK CHIPS -->
+        <!-- EMERGENCY RESERVE BAR -->
         <view class="quick-strip">
-          <view class="chip-row">
-            <text class="small-muted">税费+装修 <text class="text-white bold">{{form.extra}}万</text>：</text>
-            <view
-              wx:for="{{extraPresets}}"
-              wx:key="id"
-              class="m-chip {{form.autoExtra && form.extraPreset === item.id ? 'active' : ''}}"
-              data-preset="{{item.id}}"
-              bindtap="onExtraPresetTap"
-            >{{item.shortLabel}}</view>
+          <view class="row-between">
+            <text class="input-label">想留应急底线</text>
+            <text class="mini-tag-btn {{form.lockReserveToDown ? 'active' : ''}}" bindtap="onToggleLockReserve">
+              {{form.lockReserveToDown ? '联动首付：开' : '联动首付：关'}}
+            </text>
+          </view>
+          <view class="stepper-mini">
+            <view class="step-mini-btn" data-field="reserve" data-delta="-5" bindtap="onStepTap">−</view>
+            <view class="step-mini-wrap">
+              <input class="clean-input center-input" type="digit" value="{{form.reserve}}" data-field="reserve" bindinput="onFieldInput" />
+              <text class="suffix">万</text>
+            </view>
+            <view class="step-mini-btn" data-field="reserve" data-delta="5" bindtap="onStepTap">+</view>
           </view>
           <view class="chip-row">
             <text class="small-muted">底线快捷：</text>
@@ -437,13 +429,6 @@
                 <text class="input-label">日常浮动支出（可省）</text>
                 <view class="input-wrap">
                   <input class="clean-input" type="digit" value="{{form.flex}}" data-field="flex" bindinput="onFieldInput" />
-                  <text class="suffix">万</text>
-                </view>
-              </view>
-              <view class="input-box">
-                <text class="input-label">税费+装修微调</text>
-                <view class="input-wrap">
-                  <input class="clean-input" type="digit" value="{{form.extra}}" data-field="extra" bindinput="onFieldInput" />
                   <text class="suffix">万</text>
                 </view>
               </view>

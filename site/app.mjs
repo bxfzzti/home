@@ -1,8 +1,5 @@
 import {
   DEFAULT_INPUT,
-  formatYuan,
-  formatWan,
-  estimateExtraCost,
   buildViewModel,
   buildBudgetGuide,
   buildCompareSnapshot,
@@ -10,26 +7,37 @@ import {
   buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-} from './ledger-core.mjs';
-
+} from './ledger-core.mjs?v=20261202-2';
 import {
   AppleSpring,
   VelocityTracker,
   project,
   rubberband,
-  prefersReducedMotion,
   attachSegmentedIndicator,
-} from './spring.mjs';
+  prefersReducedMotion,
+} from './spring.mjs?v=20261202-2';
 
 const STORAGE_KEY = 'ffp_web_state_v8';
 const COMPARE_KEY = 'ffp_web_compare_v8';
 const el = (id) => document.getElementById(id);
+
+const HELP_COPY = {
+  income: '默认按主/伴侣比例联动；若税后月薪不含双边公积金，可点下方「精确拆分」单独填公积金冲还贷。',
+  expenses: '不含新房贷；请扣掉买房后不再交的房租，补上新房物业费/车位费/取暖费。',
+};
 
 let state = { ...DEFAULT_INPUT };
 let mode = 'stress'; // 'stress' | 'budget'
 let savedHouses = [];
 let lastVm = null;
 let lastBudget = null;
+
+let modeSeg = null;
+let loanTypeSeg = null;
+let repayMethodSeg = null;
+let sheetController = null;
+let stickyObserver = null;
+let heroAnchorInView = true;
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -136,703 +144,995 @@ function updatePrice(newPrice) {
   if (!state.lockReserveToDown) {
     state.down = Math.min(p, Math.max(0, Math.round((p * ratio) / 5) * 5));
   }
-  if (state.autoExtra) {
-    state.extra = estimateExtraCost(p, state.extraPreset);
-  }
 }
 
-/* ============================================================================
- * 1. INTERRUPTIBLE APPLE BOTTOM SHEET CONTROLLER (WWDC Fluid Interfaces)
- * ============================================================================ */
-function createSheetController() {
-  const backdrop = el('sheetBackdrop');
-  const viewport = el('appViewport');
-  let activeSheet = null;
-  let sheetHeight = 420;
-  let currentY = 420;
-  let isClosing = false;
-  let isDragging = false;
-  let activePointerId = null;
-  let grabOffset = 0;
-  const tracker = new VelocityTracker(90);
-  const onOpenCallbacks = new Map();
-
-  const spring = new AppleSpring({
-    value: 420,
-    damping: 1.0,
-    response: 0.34,
-    precision: 0.4,
-    velocityPrecision: 2.0,
-    onUpdate: (y) => {
-      currentY = y;
-      applySheetVisuals(y);
-    },
-    onComplete: (y) => {
-      currentY = y;
-      if (isClosing) {
-        finishClose();
-      }
-    },
-  });
-
-  function applySheetVisuals(y) {
-    if (!activeSheet) return;
-    if (prefersReducedMotion()) {
-      const p = isClosing ? 0 : 1;
-      backdrop.style.opacity = String(p);
-      return;
-    }
-    activeSheet.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
-    const p = clamp(1 - y / Math.max(1, sheetHeight), 0, 1);
-    backdrop.style.opacity = p.toFixed(3);
-    const scale = 1 - p * 0.048;
-    const radius = p * 18;
-    viewport.style.transform = p > 0.002 ? `scale(${scale.toFixed(4)})` : '';
-    viewport.style.borderRadius = p > 0.002 ? `${radius.toFixed(1)}px` : '';
-    viewport.style.overflow = p > 0.002 ? 'hidden' : '';
+function applyStep(field, delta) {
+  if (field === 'price') {
+    updatePrice((Number(state.price) || 0) + delta);
+  } else if (field === 'down') {
+    state.lockReserveToDown = false;
+    state.down = Math.min(Number(state.price) || 0, Math.max(0, (Number(state.down) || 0) + delta));
+  } else if (field === 'reserve') {
+    state.reserve = Math.max(0, (Number(state.reserve) || 0) + delta);
   }
+  render();
+}
 
-  function finishClose() {
-    if (!activeSheet) return;
-    activeSheet.classList.remove('is-mounted', 'is-reduced-open');
-    activeSheet.setAttribute('aria-hidden', 'true');
-    backdrop.classList.remove('is-active');
-    backdrop.setAttribute('aria-hidden', 'true');
-    backdrop.style.opacity = '0';
-    viewport.style.transform = '';
-    viewport.style.borderRadius = '';
-    viewport.style.overflow = '';
-    document.body.style.overflow = '';
-    activeSheet = null;
-    isClosing = false;
-    isDragging = false;
-    activePointerId = null;
-  }
-
-  function open(sheetEl) {
-    if (!sheetEl) return;
-    if (activeSheet && activeSheet !== sheetEl) {
-      spring.stop();
-      finishClose();
-    }
-    const wasSameClosing = activeSheet === sheetEl && isClosing;
-    activeSheet = sheetEl;
-    isClosing = false;
-    activeSheet.classList.add('is-mounted');
-    activeSheet.setAttribute('aria-hidden', 'false');
-    backdrop.classList.add('is-active');
-    backdrop.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-
-    sheetHeight = Math.max(220, activeSheet.getBoundingClientRect().height || 420);
-
-    if (prefersReducedMotion()) {
-      activeSheet.style.transform = 'translate3d(0, 0, 0)';
-      requestAnimationFrame(() => {
-        if (activeSheet === sheetEl && !isClosing) {
-          sheetEl.classList.add('is-reduced-open');
-          backdrop.style.opacity = '1';
-        }
-      });
-    } else {
-      if (!wasSameClosing) {
-        currentY = sheetHeight + 24;
-        spring.jump(currentY);
-        applySheetVisuals(currentY);
-      }
-      spring.setTarget(0, { damping: 1.0, response: 0.34 });
-    }
-
-    const cb = onOpenCallbacks.get(sheetEl.id);
-    if (cb) requestAnimationFrame(() => cb());
-  }
-
-  function close(velocity = 0) {
-    if (!activeSheet) return;
-    isClosing = true;
-    if (prefersReducedMotion()) {
-      activeSheet.classList.remove('is-reduced-open');
-      backdrop.style.opacity = '0';
-      const closingRef = activeSheet;
-      setTimeout(() => {
-        if (activeSheet === closingRef && isClosing) finishClose();
-      }, 190);
-      return;
-    }
-    // NOTE: Never disable pointer-events while closing so user can grab mid-flight!
-    sheetHeight = Math.max(220, activeSheet.getBoundingClientRect().height || sheetHeight);
-    spring.setTarget(sheetHeight + 28, {
+// ---------- Number Transitions (Critically Damped AppleSpring) ----------
+const numberSprings = {
+  heroMonthly: {
+    initialized: false,
+    exactText: '8,327',
+    spring: new AppleSpring({
+      damping: 1.0,
+      response: 0.34,
+      precision: 0.8,
+      velocityPrecision: 4,
+    }),
+  },
+  budgetMaxPrice: {
+    initialized: false,
+    exactText: '300',
+    spring: new AppleSpring({
       damping: 1.0,
       response: 0.32,
-      velocity,
-    });
+      precision: 0.4,
+      velocityPrecision: 3,
+    }),
+  },
+};
+
+function updateAnimatedNumber(key, nodeId, numericTarget, exactText) {
+  const node = el(nodeId);
+  if (!node) return;
+  const entry = numberSprings[key];
+  entry.exactText = exactText;
+
+  const immediate = !entry.initialized || prefersReducedMotion() || !Number.isFinite(numericTarget);
+  entry.initialized = true;
+
+  if (immediate) {
+    entry.spring.jump(numericTarget);
+    node.textContent = exactText;
+    return;
   }
 
-  function attachSheetDrag(sheetEl) {
-    const bodyEl = sheetEl.querySelector('.sheet-body');
-
-    sheetEl.addEventListener('pointerdown', (e) => {
-      if (activeSheet !== sheetEl) return;
-      if (prefersReducedMotion()) return;
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      // Do not steal taps on interactive controls inside the sheet header/body
-      const interactive = e.target.closest('button, input, a, [role="button"]');
-      const dragZone = e.target.closest('[data-sheet-drag]');
-      if (interactive && !dragZone) return;
-      if (interactive && dragZone) return;
-      // Allow dragging from body only when scrolled to top (or if sheet is mid-close!)
-      if (!dragZone && !isClosing && bodyEl && bodyEl.scrollTop > 2) return;
-
-      // Interrupt any active open/close spring immediately and keep live currentY
-      spring.stop();
-      isClosing = false;
-      isDragging = true;
-      activePointerId = e.pointerId;
-      sheetHeight = Math.max(220, sheetEl.getBoundingClientRect().height || sheetHeight);
-      grabOffset = e.clientY - currentY;
-      tracker.reset(currentY, performance.now());
-      try {
-        sheetEl.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture failure on synthetic events
-      }
-    });
-
-    sheetEl.addEventListener('pointermove', (e) => {
-      if (!isDragging || activeSheet !== sheetEl || e.pointerId !== activePointerId) return;
-      const rawY = e.clientY - grabOffset;
-      const nextY = rawY < 0 ? rubberband(rawY, sheetHeight, 0.55) : rawY;
-      currentY = nextY;
-      spring.jump(nextY);
-      tracker.add(nextY, performance.now());
-      applySheetVisuals(nextY);
-    });
-
-    const endDrag = (e) => {
-      if (!isDragging || activeSheet !== sheetEl || e.pointerId !== activePointerId) return;
-      isDragging = false;
-      activePointerId = null;
-      const vy = tracker.getVelocity(performance.now());
-      const projectedY = currentY + project(vy, 0.992);
-      if (projectedY > sheetHeight * 0.35) {
-        close(vy);
-      } else {
-        isClosing = false;
-        const hasMomentum = Math.abs(vy) > 180;
-        spring.setTarget(0, {
-          damping: hasMomentum ? 0.82 : 1.0,
-          response: 0.34,
-          velocity: vy,
-        });
-      }
-    };
-
-    sheetEl.addEventListener('pointerup', endDrag);
-    sheetEl.addEventListener('pointercancel', endDrag);
-
-    sheetEl.querySelectorAll('[data-sheet-close]').forEach((btn) => {
-      btn.addEventListener('click', () => close(0));
-    });
+  if (Math.abs(entry.spring.target - numericTarget) < 0.5 && !entry.spring.running) {
+    node.textContent = exactText;
+    return;
   }
 
-  backdrop.addEventListener('click', () => close(0));
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && activeSheet) close(0);
-  });
-
-  document.querySelectorAll('.apple-sheet').forEach(attachSheetDrag);
-
-  return {
-    open,
-    close,
-    onOpen(id, fn) {
-      onOpenCallbacks.set(id, fn);
+  entry.spring.setTarget(numericTarget, {
+    damping: 1.0,
+    response: 0.34,
+    onUpdate: (val) => {
+      node.textContent = Math.max(0, Math.round(val)).toLocaleString('zh-CN');
     },
-    isOpen: () => Boolean(activeSheet && !isClosing),
+    onComplete: () => {
+      node.textContent = entry.exactText;
+    },
+  });
+}
+
+// ---------- Scroll-Aware Sticky Strip ----------
+function syncStickyVisibility() {
+  const strip = el('stickyStrip');
+  if (!strip) return;
+  const shouldShow = mode === 'stress' && !heroAnchorInView;
+  strip.classList.toggle('is-visible', shouldShow);
+  strip.setAttribute('aria-hidden', String(!shouldShow));
+}
+
+function initStickyObserver() {
+  const anchor = el('heroMonthlyAnchor');
+  if (!anchor || typeof IntersectionObserver === 'undefined') return;
+  stickyObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      heroAnchorInView = entry.isIntersecting || entry.boundingClientRect.top > 54;
+      syncStickyVisibility();
+    },
+    { rootMargin: '-54px 0px 0px 0px', threshold: 0 }
+  );
+  stickyObserver.observe(anchor);
+}
+
+// ---------- Persistent Smooth-Morphing & Scrubbable 36-Month Cashflow Chart ----------
+const CHART_W = 460;
+const CHART_H = 170;
+const CHART_PAD_L = 40;
+const CHART_PAD_R = 14;
+const CHART_PAD_T = 14;
+const CHART_PAD_B = 26;
+const CHART_PLOT_W = CHART_W - CHART_PAD_L - CHART_PAD_R;
+const CHART_PLOT_H = CHART_H - CHART_PAD_T - CHART_PAD_B;
+
+const chartState = {
+  domReady: false,
+  svg: null,
+  gridLines: [],
+  gridLabels: [],
+  reserveLine: null,
+  reserveLabel: null,
+  curvePaths: [],
+  breachGroups: [],
+  scrubGroup: null,
+  scrubLine: null,
+  scrubDots: [],
+  activeMonth: 36,
+  isScrubbing: false,
+  currentCoords: null,
+  targetChart: null,
+  morphRaf: 0,
+};
+
+function chartX(monthIdx) {
+  return CHART_PAD_L + (monthIdx / 36) * CHART_PLOT_W;
+}
+
+function chartY(val, minVal, span) {
+  return CHART_PAD_T + CHART_PLOT_H - ((val - minVal) / span) * CHART_PLOT_H;
+}
+
+function buildPathD(ys) {
+  let d = '';
+  for (let i = 0; i < ys.length; i++) {
+    const px = chartX(i).toFixed(1);
+    const py = ys[i].toFixed(1);
+    d += i === 0 ? `M${px} ${py}` : ` L${px} ${py}`;
+  }
+  return d;
+}
+
+function initChartDom(svg) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const create = (tag, attrs = {}, text) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  svg.replaceChildren();
+
+  const gridGroup = create('g', { class: 'chart-grid' });
+  for (let j = 0; j < 4; j++) {
+    const line = create('line', {
+      x1: CHART_PAD_L,
+      x2: CHART_W - CHART_PAD_R,
+      y1: 0,
+      y2: 0,
+      stroke: 'rgba(255,255,255,0.08)',
+    });
+    const label = create('text', {
+      x: CHART_PAD_L - 6,
+      y: 0,
+      'text-anchor': 'end',
+      fill: '#7a7a7e',
+      'font-size': '10.5',
+    });
+    gridGroup.append(line, label);
+    chartState.gridLines.push(line);
+    chartState.gridLabels.push(label);
+  }
+  svg.appendChild(gridGroup);
+
+  chartState.reserveLine = create('line', {
+    x1: CHART_PAD_L,
+    x2: CHART_W - CHART_PAD_R,
+    y1: 0,
+    y2: 0,
+    stroke: 'rgba(255,255,255,0.58)',
+    'stroke-width': '1.2',
+    'stroke-dasharray': '5 4',
+  });
+  chartState.reserveLabel = create('text', {
+    x: CHART_W - CHART_PAD_R,
+    y: 12,
+    'text-anchor': 'end',
+    fill: '#f5f5f7',
+    'font-size': '10.5',
+    'font-weight': '600',
+  });
+  svg.append(chartState.reserveLine, chartState.reserveLabel);
+
+  const colors = ['#2997ff', '#ffba71', '#bc82f3'];
+  for (let i = 0; i < 3; i++) {
+    const p = create('path', {
+      fill: 'none',
+      stroke: colors[i],
+      'stroke-width': '2.5',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    chartState.curvePaths.push(p);
+    svg.appendChild(p);
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const g = create('g', { display: 'none' });
+    const glow = create('circle', { r: '6.5', fill: 'rgba(255,69,58,0.28)' });
+    const dot = create('circle', { r: '3.4', fill: '#ff453a', stroke: '#ffffff', 'stroke-width': '1.2' });
+    g.append(glow, dot);
+    chartState.breachGroups.push({ g, glow, dot });
+    svg.appendChild(g);
+  }
+
+  const xAxisGroup = create('g', { class: 'chart-x-labels' });
+  [0, 12, 24, 36].forEach((m) => {
+    const t = create(
+      'text',
+      {
+        x: chartX(m).toFixed(1),
+        y: CHART_H - 6,
+        'text-anchor': 'middle',
+        fill: '#7a7a7e',
+        'font-size': '10.5',
+      },
+      m === 0 ? '买后' : `${m}月`
+    );
+    xAxisGroup.appendChild(t);
+  });
+  svg.appendChild(xAxisGroup);
+
+  const scrubGroup = create('g', { class: 'chart-scrub-layer' });
+  const scrubLine = create('line', {
+    x1: chartX(36),
+    x2: chartX(36),
+    y1: CHART_PAD_T,
+    y2: CHART_PAD_T + CHART_PLOT_H,
+    stroke: 'rgba(255,255,255,0.34)',
+    'stroke-width': '1.2',
+  });
+  scrubGroup.appendChild(scrubLine);
+  chartState.scrubLine = scrubLine;
+
+  for (let i = 0; i < 3; i++) {
+    const dot = create('circle', {
+      cx: chartX(36),
+      cy: CHART_PAD_T,
+      r: '4.4',
+      fill: colors[i],
+      stroke: '#141416',
+      'stroke-width': '2',
+    });
+    scrubGroup.appendChild(dot);
+    chartState.scrubDots.push(dot);
+  }
+  chartState.scrubGroup = scrubGroup;
+  svg.appendChild(scrubGroup);
+
+  chartState.svg = svg;
+  chartState.domReady = true;
+}
+
+function formatWanExact(yuan) {
+  return `${(yuan / 10000).toFixed(1)} 万`;
+}
+
+function updateScrubOverlay(coords = chartState.currentCoords) {
+  if (!coords || !chartState.targetChart) return;
+  const m = clamp(Math.round(chartState.activeMonth), 0, 36);
+  const px = chartX(m).toFixed(1);
+
+  chartState.scrubLine.setAttribute('x1', px);
+  chartState.scrubLine.setAttribute('x2', px);
+  chartState.scrubLine.setAttribute(
+    'stroke',
+    chartState.isScrubbing ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.28)'
+  );
+
+  for (let i = 0; i < 3; i++) {
+    const dot = chartState.scrubDots[i];
+    const py = coords.ys[i][m];
+    dot.setAttribute('cx', px);
+    dot.setAttribute('cy', py.toFixed(1));
+    dot.setAttribute('r', chartState.isScrubbing ? '5.2' : '3.8');
+  }
+
+  el('scrubMonth').textContent = `买后第 ${m} 月`;
+  const paths = chartState.targetChart.paths;
+  el('scrubV0').textContent = paths[0] ? formatWanExact(paths[0].values[m]) : '--';
+  el('scrubV1').textContent = paths[1] ? formatWanExact(paths[1].values[m]) : '--';
+  el('scrubV2').textContent = paths[2] ? formatWanExact(paths[2].values[m]) : '--';
+}
+
+function applyChartCoords(coords, chart) {
+  chartState.currentCoords = coords;
+
+  for (let j = 0; j < 4; j++) {
+    const yPos = coords.gridYs[j].toFixed(1);
+    chartState.gridLines[j].setAttribute('y1', yPos);
+    chartState.gridLines[j].setAttribute('y2', yPos);
+    chartState.gridLabels[j].setAttribute('y', (coords.gridYs[j] + 3.5).toFixed(1));
+    const tickVal = chart.minVal + (j * chart.span) / 3;
+    chartState.gridLabels[j].textContent = (tickVal / 10000).toFixed(0);
+  }
+
+  const ry = coords.reserveY.toFixed(1);
+  chartState.reserveLine.setAttribute('y1', ry);
+  chartState.reserveLine.setAttribute('y2', ry);
+  chartState.reserveLabel.setAttribute('y', Math.max(12, coords.reserveY - 5).toFixed(1));
+  chartState.reserveLabel.textContent = `底线 ${chart.reserveWan}万`;
+
+  for (let i = 0; i < 3; i++) {
+    const p = chart.paths[i];
+    if (!p) continue;
+    chartState.curvePaths[i].setAttribute('stroke', p.color);
+    chartState.curvePaths[i].setAttribute('d', buildPathD(coords.ys[i]));
+
+    const bg = chartState.breachGroups[i];
+    if (p.breach !== null) {
+      const bx = chartX(p.breach).toFixed(1);
+      const by = coords.ys[i][p.breach].toFixed(1);
+      bg.g.setAttribute('display', 'inline');
+      bg.glow.setAttribute('cx', bx);
+      bg.glow.setAttribute('cy', by);
+      bg.dot.setAttribute('cx', bx);
+      bg.dot.setAttribute('cy', by);
+    } else {
+      bg.g.setAttribute('display', 'none');
+    }
+  }
+
+  updateScrubOverlay(coords);
+}
+
+function buildTargetCoords(chart) {
+  const { reserve, minVal: lo, span, paths } = chart;
+  const gridYs = [];
+  for (let j = 0; j < 4; j++) {
+    gridYs.push(chartY(lo + (j * span) / 3, lo, span));
+  }
+  return {
+    gridYs,
+    reserveY: chartY(reserve, lo, span),
+    ys: paths.map((p) => p.values.map((v) => chartY(v, lo, span))),
   };
 }
 
-/* ============================================================================
- * 2. ANCHORED POPOVER (Origin-aware scale from ? button)
- * ============================================================================ */
-function createAnchoredPopover() {
-  const pop = el('helpPopover');
-  const popText = el('helpPopoverText');
-  let activeTrigger = null;
+function renderChart(chart) {
+  const svg = el('stressSvg');
+  if (!svg || !chart) return;
+  if (!chartState.domReady) initChartDom(svg);
 
-  const progressSpring = new AppleSpring({
-    value: 0,
-    damping: 1.0,
-    response: 0.26,
-    precision: 0.005,
-    velocityPrecision: 0.02,
-    onUpdate: (p) => {
-      const clamped = clamp(p, 0, 1);
-      pop.style.opacity = clamped.toFixed(3);
-      if (!prefersReducedMotion()) {
-        const s = 0.84 + clamped * 0.16;
-        pop.style.transform = `scale(${s.toFixed(4)})`;
-      }
-    },
-    onComplete: (p) => {
-      if (p <= 0.01) {
-        pop.classList.remove('is-open');
-        pop.setAttribute('aria-hidden', 'true');
-      }
-    },
-  });
+  chartState.targetChart = chart;
+  const targetCoords = buildTargetCoords(chart);
 
-  function close() {
-    if (!activeTrigger) return;
-    activeTrigger.setAttribute('aria-expanded', 'false');
-    activeTrigger = null;
-    if (prefersReducedMotion()) {
-      pop.style.opacity = '0';
-      pop.classList.remove('is-open');
-      pop.setAttribute('aria-hidden', 'true');
-      return;
-    }
-    progressSpring.setTarget(0);
+  if (chartState.morphRaf) {
+    cancelAnimationFrame(chartState.morphRaf);
+    chartState.morphRaf = 0;
   }
 
-  function toggle(triggerBtn, text) {
-    if (activeTrigger === triggerBtn) {
-      close();
-      return;
-    }
-    if (activeTrigger) activeTrigger.setAttribute('aria-expanded', 'false');
-    activeTrigger = triggerBtn;
-    triggerBtn.setAttribute('aria-expanded', 'true');
-
-    popText.textContent = text;
-    pop.classList.add('is-open');
-    pop.setAttribute('aria-hidden', 'false');
-
-    // Measure and anchor to trigger's viewport rect
-    const tRect = triggerBtn.getBoundingClientRect();
-    const pRect = pop.getBoundingClientRect();
-    const pw = pRect.width || 240;
-    const ph = pRect.height || 76;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let left = tRect.left + tRect.width / 2 - pw / 2;
-    left = clamp(left, 12, vw - pw - 12);
-
-    const spaceBelow = vh - tRect.bottom;
-    const placeAbove = spaceBelow < ph + 16 && tRect.top > ph + 16;
-    const top = placeAbove ? tRect.top - ph - 8 : tRect.bottom + 8;
-
-    const originX = clamp(tRect.left + tRect.width / 2 - left, 14, pw - 14);
-    const originY = placeAbove ? ph + 6 : -6;
-
-    pop.style.left = `${left.toFixed(1)}px`;
-    pop.style.top = `${top.toFixed(1)}px`;
-    pop.style.transformOrigin = `${originX.toFixed(1)}px ${originY.toFixed(1)}px`;
-
-    if (prefersReducedMotion()) {
-      pop.style.opacity = '1';
-      return;
-    }
-    progressSpring.setTarget(1);
+  if (!chartState.currentCoords || prefersReducedMotion()) {
+    applyChartCoords(targetCoords, chart);
+    return;
   }
 
-  document.addEventListener('pointerdown', (e) => {
-    if (!activeTrigger) return;
-    if (e.target === activeTrigger || pop.contains(e.target)) return;
-    close();
-  });
-  window.addEventListener('scroll', close, { passive: true });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') close();
-  });
+  const fromCoords = {
+    gridYs: [...chartState.currentCoords.gridYs],
+    reserveY: chartState.currentCoords.reserveY,
+    ys: chartState.currentCoords.ys.map((arr) => [...arr]),
+  };
 
-  return { toggle, close };
+  const duration = 220;
+  const start = performance.now();
+
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const interp = {
+      gridYs: fromCoords.gridYs.map((a, j) => a + (targetCoords.gridYs[j] - a) * ease),
+      reserveY: fromCoords.reserveY + (targetCoords.reserveY - fromCoords.reserveY) * ease,
+      ys: fromCoords.ys.map((arr, idx) =>
+        arr.map((a, m) => a + (targetCoords.ys[idx][m] - a) * ease)
+      ),
+    };
+    applyChartCoords(interp, chart);
+    if (t < 1) {
+      chartState.morphRaf = requestAnimationFrame(step);
+    } else {
+      chartState.morphRaf = 0;
+      applyChartCoords(targetCoords, chart);
+    }
+  };
+  chartState.morphRaf = requestAnimationFrame(step);
 }
 
-/* ============================================================================
- * 3. SPRING ACCORDION FOR RISK CARDS (Zero [hidden] hard jumps)
- * ============================================================================ */
-function createRiskAccordions() {
-  const configs = [
-    { key: 'careerOn', cardId: 'cardCareer', wrapId: 'careerBodyWrap', bodyId: 'careerBody' },
-    { key: 'eduOn', cardId: 'cardEdu', wrapId: 'eduBodyWrap', bodyId: 'eduBody' },
-    { key: 'oneOffOn', cardId: 'cardOneOff', wrapId: 'oneOffBodyWrap', bodyId: 'oneOffBody' },
-    { key: 'rateOn', cardId: 'cardRate', wrapId: 'rateBodyWrap', bodyId: 'rateBody' },
+function bindChartScrubbing() {
+  const touchArea = el('chartTouchArea');
+  const svg = el('stressSvg');
+  const scrubBar = el('chartScrubBar');
+  if (!touchArea || !svg) return;
+
+  let activePointerId = null;
+
+  const scrubFromClientX = (clientX) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((clientX - rect.left) / rect.width) * CHART_W;
+    const ratio = clamp((svgX - CHART_PAD_L) / CHART_PLOT_W, 0, 1);
+    const nextMonth = Math.round(ratio * 36);
+    if (nextMonth !== chartState.activeMonth || !chartState.isScrubbing) {
+      chartState.activeMonth = nextMonth;
+      updateScrubOverlay();
+    }
+  };
+
+  touchArea.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    activePointerId = e.pointerId;
+    chartState.isScrubbing = true;
+    scrubBar?.classList.add('is-scrubbing');
+    try {
+      touchArea.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture edge cases.
+    }
+    scrubFromClientX(e.clientX);
+  });
+
+  touchArea.addEventListener('pointermove', (e) => {
+    if (activePointerId !== e.pointerId) return;
+    scrubFromClientX(e.clientX);
+  });
+
+  const endScrub = (e) => {
+    if (activePointerId !== null && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
+    activePointerId = null;
+    chartState.isScrubbing = false;
+    scrubBar?.classList.remove('is-scrubbing');
+    updateScrubOverlay();
+  };
+
+  touchArea.addEventListener('pointerup', endScrub);
+  touchArea.addEventListener('pointercancel', endScrub);
+  touchArea.addEventListener('lostpointercapture', endScrub);
+}
+
+// ---------- Spring-Animated Risk Cards ----------
+const riskAnimators = {};
+
+function initRiskAnimators() {
+  const defs = [
+    ['career', 'careerBodyWrap', 'careerBody'],
+    ['edu', 'eduBodyWrap', 'eduBody'],
+    ['oneOff', 'oneOffBodyWrap', 'oneOffBody'],
+    ['rate', 'rateBodyWrap', 'rateBody'],
   ];
+  defs.forEach(([key, wrapId, bodyId]) => {
+    const wrap = el(wrapId);
+    const body = el(bodyId);
+    if (!wrap || !body) return;
+    riskAnimators[key] = {
+      wrap,
+      body,
+      initialized: false,
+      isOpen: false,
+      spring: new AppleSpring({
+        damping: 1.0,
+        response: 0.34,
+        precision: 0.5,
+        velocityPrecision: 3,
+      }),
+    };
+  });
+}
 
-  const items = configs.map((cfg) => {
-    const card = el(cfg.cardId);
-    const wrap = el(cfg.wrapId);
-    const body = el(cfg.bodyId);
-    const head = card.querySelector('.risk-head');
-    let lastOpen = null;
+function setRiskCardOpen(key, nextOpen) {
+  const anim = riskAnimators[key];
+  if (!anim) return;
+  const { wrap, body, spring } = anim;
+  const head = document.querySelector(`[data-toggle="${key}"]`);
+  if (head) head.setAttribute('aria-expanded', String(nextOpen));
+  wrap.setAttribute('aria-hidden', String(!nextOpen));
 
-    const hSpring = new AppleSpring({
-      value: 0,
+  if (!anim.initialized) {
+    anim.initialized = true;
+    anim.isOpen = nextOpen;
+    if (nextOpen) {
+      wrap.style.height = 'auto';
+      wrap.style.opacity = '1';
+      spring.jump(body.scrollHeight || 96);
+    } else {
+      wrap.style.height = '0px';
+      wrap.style.opacity = '0';
+      spring.jump(0);
+    }
+    return;
+  }
+
+  if (anim.isOpen === nextOpen) return;
+  anim.isOpen = nextOpen;
+
+  if (prefersReducedMotion()) {
+    spring.stop();
+    wrap.style.transition = 'opacity 180ms ease';
+    if (nextOpen) {
+      wrap.style.height = 'auto';
+      wrap.style.opacity = '1';
+    } else {
+      wrap.style.height = '0px';
+      wrap.style.opacity = '0';
+    }
+    return;
+  }
+
+  wrap.style.transition = '';
+  const measured = Math.max(1, body.scrollHeight);
+
+  if (nextOpen) {
+    const startH = wrap.offsetHeight || 0;
+    if (!spring.running) spring.jump(startH);
+    spring.setTarget(measured, {
       damping: 1.0,
-      response: 0.32,
-      precision: 0.5,
-      velocityPrecision: 2,
+      response: 0.34,
       onUpdate: (h) => {
-        const safeH = Math.max(0, h);
-        wrap.style.height = `${safeH.toFixed(1)}px`;
-        const fullH = Math.max(1, body.scrollHeight);
-        wrap.style.opacity = clamp(safeH / fullH, 0, 1).toFixed(3);
+        const clamped = Math.max(0, h);
+        wrap.style.height = `${clamped.toFixed(1)}px`;
+        wrap.style.opacity = Math.min(1, clamped / measured).toFixed(3);
       },
-      onComplete: (h) => {
-        if (lastOpen && h > 1) {
+      onComplete: () => {
+        if (anim.isOpen) {
           wrap.style.height = 'auto';
           wrap.style.opacity = '1';
-        } else if (!lastOpen) {
+        }
+      },
+    });
+  } else {
+    const startH = wrap.offsetHeight || measured;
+    const denom = Math.max(startH, measured, 1);
+    if (!spring.running) spring.jump(startH);
+    spring.setTarget(0, {
+      damping: 1.0,
+      response: 0.32,
+      onUpdate: (h) => {
+        const clamped = Math.max(0, h);
+        wrap.style.height = `${clamped.toFixed(1)}px`;
+        wrap.style.opacity = Math.min(1, clamped / denom).toFixed(3);
+      },
+      onComplete: () => {
+        if (!anim.isOpen) {
           wrap.style.height = '0px';
           wrap.style.opacity = '0';
         }
       },
     });
-
-    function sync(isOpen, immediate = false) {
-      card.classList.toggle('on', isOpen);
-      head.setAttribute('aria-expanded', String(isOpen));
-      if (lastOpen === isOpen && !immediate) return;
-      const firstInit = lastOpen === null;
-      lastOpen = isOpen;
-
-      const targetH = isOpen ? body.scrollHeight : 0;
-      if (immediate || firstInit || prefersReducedMotion()) {
-        hSpring.jump(targetH);
-        wrap.style.height = isOpen ? 'auto' : '0px';
-        wrap.style.opacity = isOpen ? '1' : '0';
-        return;
-      }
-      if (!isOpen && wrap.style.height === 'auto') {
-        hSpring.jump(body.scrollHeight);
-      }
-      hSpring.setTarget(targetH);
-    }
-
-    return { key: cfg.key, sync };
-  });
-
-  return {
-    syncAll(input, immediate = false) {
-      items.forEach((it) => it.sync(Boolean(input[it.key]), immediate));
-    },
-  };
+  }
 }
 
-/* ============================================================================
- * 4. APPLE STOCKS-STYLE SCRUBBABLE 36-MONTH CHART (Persistent SVG + Morph)
- * ============================================================================ */
-function createCashflowChart() {
-  const svg = el('stressSvg');
-  const touchArea = el('chartTouchArea');
-  const scrubBar = el('chartScrubBar');
-  const ns = 'http://www.w3.org/2000/svg';
-
-  const W = 460;
-  const H = 170;
-  const padL = 38;
-  const padR = 14;
-  const padT = 18;
-  const padB = 22;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const xAt = (i) => padL + (i / 36) * plotW;
-
-  function make(tag, attrs = {}, parent = svg) {
-    const n = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-    parent.appendChild(n);
-    return n;
-  }
-
-  // Build persistent SVG layers once
-  svg.replaceChildren();
-  const gridLines = [];
-  const gridLabels = [];
-  for (let j = 0; j < 4; j++) {
-    gridLines.push(make('line', { x1: padL, x2: W - padR, stroke: 'rgba(255,255,255,0.08)' }));
-    gridLabels.push(make('text', { x: padL - 6, 'text-anchor': 'end', fill: '#7a7a7e', 'font-size': 10.5 }));
-  }
-
-  const reserveLine = make('line', {
-    x1: padL,
-    x2: W - padR,
-    stroke: 'rgba(255,255,255,0.58)',
-    'stroke-width': 1.2,
-    'stroke-dasharray': '5 4',
-  });
-  const reserveLabel = make('text', {
-    x: W - padR,
-    'text-anchor': 'end',
-    fill: '#f5f5f7',
-    'font-size': 10.5,
-    'font-weight': 600,
+// ---------- Origin-Anchored Help Popover ----------
+function createPopoverController() {
+  const pop = el('helpPopover');
+  const textEl = el('helpPopoverText');
+  let activeTrigger = null;
+  let isOpen = false;
+  const spring = new AppleSpring({
+    damping: 1.0,
+    response: 0.25,
+    precision: 0.01,
+    velocityPrecision: 0.05,
   });
 
-  const pathEls = [0, 1, 2].map(() =>
-    make('path', {
-      fill: 'none',
-      'stroke-width': 2.5,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-    })
-  );
-
-  const breachEls = [0, 1, 2].map(() => {
-    const g = make('g', { visibility: 'hidden' });
-    const halo = make('circle', { r: 6.5, fill: 'rgba(255,69,58,0.28)' }, g);
-    const dot = make('circle', { r: 3.4, fill: '#ff453a', stroke: '#ffffff', 'stroke-width': 1.2 }, g);
-    return { g, halo, dot };
-  });
-
-  [0, 12, 24, 36].forEach((m) => {
-    const t = make('text', { x: xAt(m), y: H - 4, 'text-anchor': 'middle', fill: '#7a7a7e', 'font-size': 10.5 });
-    t.textContent = m === 0 ? '买后' : `${m}月`;
-  });
-
-  // Scrubbing cursor overlay
-  const scrubGroup = make('g', { visibility: 'hidden' });
-  const scrubLine = make('line', {
-    y1: padT - 4,
-    y2: H - padB,
-    stroke: 'rgba(255,255,255,0.42)',
-    'stroke-width': 1.2,
-  }, scrubGroup);
-  const scrubDots = ['#2997ff', '#ffba71', '#bc82f3'].map((color) =>
-    make('circle', { r: 4.5, fill: color, stroke: '#141416', 'stroke-width': 2 }, scrubGroup)
-  );
-
-  let latestChart = null;
-  let currentYArrays = null;
-  let currentReserveY = null;
-  let morphRaf = 0;
-  let scrubbing = false;
-  let scrubMonth = 36;
-
-  function toPathD(ys) {
-    let d = '';
-    for (let i = 0; i < ys.length; i++) {
-      d += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(1) + ',' + ys[i].toFixed(1);
+  function close() {
+    if (!isOpen && !pop.classList.contains('is-open')) return;
+    isOpen = false;
+    if (activeTrigger) {
+      activeTrigger.setAttribute('aria-expanded', 'false');
+      activeTrigger = null;
     }
-    return d;
-  }
+    pop.classList.remove('is-open');
+    pop.setAttribute('aria-hidden', 'true');
 
-  function computeCoords(chart) {
-    const { reserve, minVal: lo, span, paths } = chart;
-    const yAt = (v) => padT + plotH - ((v - lo) / span) * plotH;
-    const yArrays = paths.map((p) => p.values.map((v) => yAt(v)));
-    return { yAt, yArrays, reserveY: yAt(reserve) };
-  }
-
-  function updateScrubReadout(monthIdx) {
-    if (!latestChart) return;
-    const m = clamp(Math.round(monthIdx), 0, 36);
-    scrubMonth = m;
-    el('scrubMonth').textContent = m === 0 ? '买后即刻（第 0 月）' : `第 ${m} 个月`;
-    latestChart.paths.forEach((p, idx) => {
-      const node = el(`scrubV${idx}`);
-      if (node) node.textContent = formatWan(p.values[m]);
-    });
-
-    if (scrubbing && currentYArrays) {
-      scrubGroup.setAttribute('visibility', 'visible');
-      const cx = xAt(m).toFixed(1);
-      scrubLine.setAttribute('x1', cx);
-      scrubLine.setAttribute('x2', cx);
-      scrubDots.forEach((dot, idx) => {
-        dot.setAttribute('cx', cx);
-        dot.setAttribute('cy', currentYArrays[idx][m].toFixed(1));
-      });
-    } else {
-      scrubGroup.setAttribute('visibility', 'hidden');
-    }
-  }
-
-  function applyStaticAxes(chart, yAt) {
-    const { minVal: lo, span, reserveWan, paths } = chart;
-    for (let j = 0; j < 4; j++) {
-      const v = lo + (j * span) / 3;
-      const py = yAt(v);
-      gridLines[j].setAttribute('y1', py.toFixed(1));
-      gridLines[j].setAttribute('y2', py.toFixed(1));
-      gridLabels[j].setAttribute('y', (py + 3.5).toFixed(1));
-      gridLabels[j].textContent = (v / 10000).toFixed(0);
-    }
-    reserveLabel.textContent = `底线 ${reserveWan}万`;
-    paths.forEach((p, idx) => {
-      pathEls[idx].setAttribute('stroke', p.color);
-      if (p.breach !== null) {
-        const bx = xAt(p.breach).toFixed(1);
-        const by = yAt(p.values[p.breach]).toFixed(1);
-        breachEls[idx].g.setAttribute('visibility', 'visible');
-        breachEls[idx].halo.setAttribute('cx', bx);
-        breachEls[idx].halo.setAttribute('cy', by);
-        breachEls[idx].dot.setAttribute('cx', bx);
-        breachEls[idx].dot.setAttribute('cy', by);
-      } else {
-        breachEls[idx].g.setAttribute('visibility', 'hidden');
-      }
-    });
-  }
-
-  function paintFrame(yArrays, ry) {
-    reserveLine.setAttribute('y1', ry.toFixed(1));
-    reserveLine.setAttribute('y2', ry.toFixed(1));
-    reserveLabel.setAttribute('y', Math.max(12, ry - 5).toFixed(1));
-    yArrays.forEach((ys, idx) => {
-      pathEls[idx].setAttribute('d', toPathD(ys));
-    });
-    currentYArrays = yArrays;
-    currentReserveY = ry;
-    updateScrubReadout(scrubbing ? scrubMonth : 36);
-  }
-
-  function update(chart) {
-    latestChart = chart;
-    const { yAt, yArrays: targetYs, reserveY: targetRy } = computeCoords(chart);
-    applyStaticAxes(chart, yAt);
-
-    if (morphRaf) {
-      cancelAnimationFrame(morphRaf);
-      morphRaf = 0;
-    }
-
-    if (!currentYArrays || prefersReducedMotion()) {
-      paintFrame(targetYs, targetRy);
+    if (prefersReducedMotion()) {
+      spring.stop();
+      pop.style.opacity = '0';
+      pop.style.transform = '';
       return;
     }
 
-    const fromYs = currentYArrays.map((arr) => arr.slice());
-    const fromRy = currentReserveY ?? targetRy;
-    const startTime = performance.now();
-    const duration = 220;
+    spring.setTarget(0, {
+      damping: 1.0,
+      response: 0.2,
+      onUpdate: (p) => {
+        const s = 0.84 + 0.16 * p;
+        pop.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
+        pop.style.transform = `scale(${s.toFixed(3)})`;
+      },
+    });
+  }
 
-    const tick = (now) => {
-      const t = clamp((now - startTime) / duration, 0, 1);
-      const ease = 1 - Math.pow(1 - t, 3);
-      const interpYs = targetYs.map((tArr, idx) =>
-        tArr.map((ty, i) => fromYs[idx][i] + (ty - fromYs[idx][i]) * ease)
-      );
-      const interpRy = fromRy + (targetRy - fromRy) * ease;
-      paintFrame(interpYs, interpRy);
-      if (t < 1) {
-        morphRaf = requestAnimationFrame(tick);
-      } else {
-        morphRaf = 0;
+  function open(btn) {
+    const key = btn.dataset.help;
+    const copy = HELP_COPY[key];
+    if (!copy) return;
+
+    if (isOpen && activeTrigger === btn) {
+      close();
+      return;
+    }
+
+    if (activeTrigger && activeTrigger !== btn) {
+      activeTrigger.setAttribute('aria-expanded', 'false');
+    }
+
+    activeTrigger = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    textEl.textContent = copy;
+
+    // Position relative to trigger center inside viewport
+    pop.style.visibility = 'hidden';
+    pop.classList.add('is-open');
+    pop.setAttribute('aria-hidden', 'false');
+    pop.style.transform = 'scale(1)';
+
+    const btnRect = btn.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 12;
+
+    const btnCenterX = btnRect.left + btnRect.width / 2;
+    const left = clamp(btnCenterX - popRect.width / 2, margin, Math.max(margin, vw - popRect.width - margin));
+    const fitsBelow = btnRect.bottom + 8 + popRect.height <= vh - margin;
+    const top = fitsBelow
+      ? btnRect.bottom + 8
+      : Math.max(margin, btnRect.top - popRect.height - 8);
+
+    const originX = clamp(btnCenterX - left, 14, Math.max(14, popRect.width - 14));
+    const originY = fitsBelow ? 0 : popRect.height;
+
+    pop.style.left = `${left.toFixed(1)}px`;
+    pop.style.top = `${top.toFixed(1)}px`;
+    pop.style.transformOrigin = `${originX.toFixed(1)}px ${originY.toFixed(1)}px`;
+    pop.style.visibility = 'visible';
+
+    isOpen = true;
+    if (prefersReducedMotion()) {
+      spring.jump(1);
+      pop.style.transform = '';
+      pop.style.opacity = '1';
+      return;
+    }
+
+    spring.jump(0);
+    pop.style.opacity = '0';
+    pop.style.transform = 'scale(0.84)';
+    spring.setTarget(1, {
+      damping: 1.0,
+      response: 0.25,
+      onUpdate: (p) => {
+        const s = 0.84 + 0.16 * p;
+        pop.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
+        pop.style.transform = `scale(${s.toFixed(3)})`;
+      },
+    });
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!isOpen) return;
+    if (pop.contains(e.target) || e.target.closest('.help-dot')) return;
+    close();
+  });
+
+  window.addEventListener('resize', () => {
+    if (isOpen) close();
+  }, { passive: true });
+
+  window.addEventListener('scroll', () => {
+    if (isOpen) close();
+  }, { passive: true });
+
+  return { open, close, isOpen: () => isOpen };
+}
+
+// ---------- Interruptible Draggable Apple Bottom Sheets ----------
+function createBottomSheetController(onOpened) {
+  const backdrop = el('sheetBackdrop');
+  const appViewport = el('appViewport');
+  const sheetIds = ['sheetLoanPlan', 'sheetSplit', 'sheetCompare'];
+  const ctrls = new Map();
+  let activeCtrl = null;
+  let dragSession = null;
+
+  function setDepth(p) {
+    if (!appViewport) return;
+    if (prefersReducedMotion() || p <= 0.001) {
+      appViewport.style.transform = '';
+      appViewport.style.transformOrigin = '';
+      appViewport.style.borderRadius = '';
+      appViewport.style.overflow = '';
+      appViewport.style.willChange = '';
+      return;
+    }
+    const scale = 1 - p * 0.048;
+    const radius = p * 18;
+    appViewport.style.willChange = 'transform, border-radius';
+    appViewport.style.transformOrigin = `50% ${Math.round(window.scrollY)}px`;
+    appViewport.style.transform = `scale(${scale.toFixed(4)})`;
+    appViewport.style.borderRadius = `${radius.toFixed(1)}px`;
+    appViewport.style.overflow = 'hidden';
+  }
+
+  function applyProgress(ctrl, y) {
+    const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    const p = clamp(1 - y / h, 0, 1);
+    ctrl.el.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+    if (backdrop) backdrop.style.opacity = p.toFixed(3);
+    setDepth(p);
+  }
+
+  function finalizeClose(ctrl) {
+    ctrl.state = 'closed';
+    ctrl.el.classList.remove('is-mounted', 'is-reduced-open');
+    ctrl.el.style.transform = '';
+    if (activeCtrl === ctrl) {
+      activeCtrl = null;
+      if (backdrop) {
+        backdrop.classList.remove('is-active');
+        backdrop.style.opacity = '0';
+      }
+      setDepth(0);
+    }
+  }
+
+  function close(targetIdOrEl, velocity = 0) {
+    const ctrl = typeof targetIdOrEl === 'string' ? ctrls.get(targetIdOrEl) : [...ctrls.values()].find((c) => c.el === targetIdOrEl);
+    if (!ctrl || ctrl.state === 'closed') return;
+
+    ctrl.state = 'closing';
+    ctrl.el.setAttribute('aria-hidden', 'true');
+    clearTimeout(ctrl.reducedTimer);
+
+    if (prefersReducedMotion()) {
+      ctrl.spring.stop();
+      ctrl.el.classList.remove('is-reduced-open');
+      if (backdrop) backdrop.style.opacity = '0';
+      setDepth(0);
+      ctrl.reducedTimer = setTimeout(() => {
+        if (ctrl.state === 'closing') finalizeClose(ctrl);
+      }, 190);
+      return;
+    }
+
+    const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    const damping = Math.abs(velocity) > 350 ? 0.82 : 1.0;
+    ctrl.spring.setTarget(h, {
+      velocity,
+      damping,
+      response: 0.34,
+      onUpdate: (y) => applyProgress(ctrl, y),
+      onComplete: () => {
+        if (ctrl.state === 'closing') finalizeClose(ctrl);
+      },
+    });
+  }
+
+  function open(sheetId) {
+    const ctrl = ctrls.get(sheetId);
+    if (!ctrl) return;
+
+    if (activeCtrl && activeCtrl !== ctrl) {
+      activeCtrl.spring.stop();
+      clearTimeout(activeCtrl.reducedTimer);
+      activeCtrl.el.setAttribute('aria-hidden', 'true');
+      finalizeClose(activeCtrl);
+    }
+
+    clearTimeout(ctrl.reducedTimer);
+    activeCtrl = ctrl;
+    ctrl.el.classList.add('is-mounted');
+    ctrl.el.setAttribute('aria-hidden', 'false');
+    if (backdrop) backdrop.classList.add('is-active');
+
+    if (prefersReducedMotion()) {
+      ctrl.spring.jump(0);
+      ctrl.el.style.transform = '';
+      setDepth(0);
+      ctrl.state = 'open';
+      requestAnimationFrame(() => {
+        if (activeCtrl === ctrl && ctrl.state === 'open') {
+          ctrl.el.classList.add('is-reduced-open');
+          if (backdrop) backdrop.style.opacity = '1';
+        }
+      });
+      if (onOpened) onOpened(sheetId);
+      return;
+    }
+
+    ctrl.el.classList.remove('is-reduced-open');
+    const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    if (ctrl.state === 'closed') {
+      ctrl.spring.jump(h);
+      applyProgress(ctrl, h);
+    }
+    ctrl.state = 'opening';
+    ctrl.spring.setTarget(0, {
+      damping: 1.0,
+      response: 0.34,
+      onUpdate: (y) => applyProgress(ctrl, y),
+      onComplete: () => {
+        if (ctrl.state === 'opening') {
+          ctrl.state = 'open';
+          applyProgress(ctrl, 0);
+        }
+      },
+    });
+
+    if (onOpened) onOpened(sheetId);
+  }
+
+  sheetIds.forEach((id) => {
+    const sheetEl = el(id);
+    if (!sheetEl) return;
+    const ctrl = {
+      id,
+      el: sheetEl,
+      state: 'closed',
+      reducedTimer: 0,
+      tracker: new VelocityTracker(90),
+      spring: new AppleSpring({
+        damping: 1.0,
+        response: 0.34,
+        precision: 0.4,
+        velocityPrecision: 2,
+      }),
+    };
+    ctrls.set(id, ctrl);
+
+    const sheetBody = sheetEl.querySelector('.sheet-body');
+
+    // Close button handlers inside sheet
+    sheetEl.querySelectorAll('[data-sheet-close]').forEach((btn) => {
+      btn.addEventListener('click', () => close(id, 0));
+    });
+
+    const beginDrag = (e, startY) => {
+      ctrl.spring.stop();
+      clearTimeout(ctrl.reducedTimer);
+      ctrl.state = 'dragging';
+      ctrl.el.setAttribute('aria-hidden', 'false');
+      ctrl.tracker.reset(startY);
+      dragSession = {
+        ctrl,
+        pointerId: e.pointerId,
+        startPointerY: e.clientY,
+        startY,
+        pending: false,
+      };
+      try {
+        sheetEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture edge cases.
       }
     };
-    morphRaf = requestAnimationFrame(tick);
+
+    // Use capture phase so grabbing a closing sheet anywhere interrupts immediately
+    sheetEl.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (prefersReducedMotion()) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (e.target.closest('[data-sheet-close]')) return;
+        if (e.target.closest('input, textarea, select')) return;
+
+        // If closing or opening mid-flight: grab anywhere stops motion and tracks 1:1
+        if (ctrl.state === 'closing' || ctrl.state === 'opening') {
+          e.preventDefault();
+          beginDrag(e, ctrl.spring.value);
+          return;
+        }
+
+        if (ctrl.state !== 'open') return;
+
+        // Grab handle / header area: immediate 1:1 drag
+        if (e.target.closest('[data-sheet-drag]')) {
+          if (e.target.closest('button')) return;
+          beginDrag(e, ctrl.spring.value);
+          return;
+        }
+
+        // Top-of-scroll pull-to-dismiss inside .sheet-body
+        if (sheetBody && sheetBody.contains(e.target) && sheetBody.scrollTop <= 0 && !e.target.closest('button')) {
+          dragSession = {
+            ctrl,
+            pointerId: e.pointerId,
+            startPointerY: e.clientY,
+            startY: ctrl.spring.value,
+            pending: true,
+          };
+        }
+      },
+      { capture: true }
+    );
+
+    sheetEl.addEventListener('pointermove', (e) => {
+      if (!dragSession || dragSession.ctrl !== ctrl || dragSession.pointerId !== e.pointerId) return;
+
+      if (dragSession.pending) {
+        const dy = e.clientY - dragSession.startPointerY;
+        if (dy < -6) {
+          dragSession = null;
+          return;
+        }
+        if (dy > 6 && (!sheetBody || sheetBody.scrollTop <= 0)) {
+          dragSession.pending = false;
+          ctrl.spring.stop();
+          ctrl.state = 'dragging';
+          dragSession.startPointerY = e.clientY;
+          dragSession.startY = ctrl.spring.value;
+          ctrl.tracker.reset(dragSession.startY);
+          try {
+            sheetEl.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore capture edge cases.
+          }
+        } else {
+          return;
+        }
+      }
+
+      const h = Math.max(260, sheetEl.offsetHeight || 420);
+      const rawY = dragSession.startY + (e.clientY - dragSession.startPointerY);
+      const y = rawY < 0 ? rubberband(rawY, h, 0.55) : rawY;
+      ctrl.tracker.add(y);
+      ctrl.spring.value = y;
+      applyProgress(ctrl, y);
+    });
+
+    const finishDrag = (e) => {
+      if (!dragSession || dragSession.ctrl !== ctrl || dragSession.pointerId !== e.pointerId) return;
+      const wasPending = dragSession.pending;
+      dragSession = null;
+      if (wasPending || ctrl.state !== 'dragging') return;
+
+      const h = Math.max(260, sheetEl.offsetHeight || 420);
+      const vy = ctrl.tracker.getVelocity();
+      const currentY = ctrl.spring.value;
+      const projectedY = currentY + project(vy, 0.992);
+      const shouldDismiss = projectedY > h * 0.42 || (currentY > h * 0.55 && vy >= -120);
+
+      if (shouldDismiss) {
+        close(id, vy);
+      } else {
+        ctrl.state = 'opening';
+        ctrl.spring.setTarget(0, {
+          velocity: vy,
+          damping: Math.abs(vy) > 350 ? 0.82 : 1.0,
+          response: 0.34,
+          onUpdate: (y) => applyProgress(ctrl, y),
+          onComplete: () => {
+            if (ctrl.state === 'opening') {
+              ctrl.state = 'open';
+              applyProgress(ctrl, 0);
+            }
+          },
+        });
+      }
+    };
+
+    sheetEl.addEventListener('pointerup', finishDrag);
+    sheetEl.addEventListener('pointercancel', finishDrag);
+  });
+
+  if (backdrop) {
+    backdrop.addEventListener('click', () => {
+      if (activeCtrl) close(activeCtrl.id, 0);
+    });
   }
-
-  // Pointer Events scrubbing (1:1 Apple Stocks feel)
-  function monthFromClientX(clientX) {
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width) return 36;
-    const svgX = ((clientX - rect.left) / rect.width) * W;
-    const ratio = clamp((svgX - padL) / plotW, 0, 1);
-    return Math.round(ratio * 36);
-  }
-
-  touchArea.addEventListener('pointerdown', (e) => {
-    if (!latestChart) return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    scrubbing = true;
-    scrubBar.classList.add('is-scrubbing');
-    try {
-      touchArea.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore synthetic events
-    }
-    updateScrubReadout(monthFromClientX(e.clientX));
-  });
-
-  touchArea.addEventListener('pointermove', (e) => {
-    if (!scrubbing) return;
-    updateScrubReadout(monthFromClientX(e.clientX));
-  });
-
-  const endScrub = () => {
-    if (!scrubbing) return;
-    scrubbing = false;
-    scrubBar.classList.remove('is-scrubbing');
-    updateScrubReadout(36);
-  };
-  touchArea.addEventListener('pointerup', endScrub);
-  touchArea.addEventListener('pointercancel', endScrub);
-
-  return { update };
-}
-
-/* ============================================================================
- * 5. SMOOTH NUMBER SPRINGS (Hero Monthly & Budget Ceiling)
- * ============================================================================ */
-function createAnimatedNumber(nodeId, formatter) {
-  let initialized = false;
-  const spring = new AppleSpring({
-    value: 0,
-    damping: 1.0,
-    response: 0.28,
-    precision: 0.5,
-    velocityPrecision: 5,
-    onUpdate: (val) => {
-      const node = el(nodeId);
-      if (node) node.textContent = formatter(val);
-    },
-  });
 
   return {
-    set(val) {
-      const num = Number(val) || 0;
-      const snap = !initialized || prefersReducedMotion();
-      initialized = true;
-      spring.setTarget(num, { immediate: snap });
+    open,
+    close,
+    closeActive: () => {
+      if (activeCtrl) close(activeCtrl.id, 0);
     },
+    isOpen: () => Boolean(activeCtrl && activeCtrl.state !== 'closed'),
   };
 }
 
-/* ============================================================================
- * 6. APP INSTANCES & RENDER LOOP
- * ============================================================================ */
-const sheets = createSheetController();
-const popover = createAnchoredPopover();
-const riskAccordions = createRiskAccordions();
-const cashflowChart = createCashflowChart();
-const heroMonthlyAnim = createAnimatedNumber('heroMonthly', (v) => formatYuan(Math.round(v)));
-const budgetMaxAnim = createAnimatedNumber('budgetMaxPrice', (v) => String(Math.max(0, Math.round(v))));
-
-const segMode = attachSegmentedIndicator(el('modeSwitch'), '.mode-btn.active');
-const segType = attachSegmentedIndicator(el('segLoanType'), '.type-btn.active');
-const segMethod = attachSegmentedIndicator(el('segRepayMethod'), '.method-btn.active');
-
-sheets.onOpen('sheetLoanPlan', () => {
-  segType.sync(true);
-  segMethod.sync(true);
-});
-
-let heroOutOfView = false;
-function syncStickyStrip() {
-  const strip = el('stickyStrip');
-  const show = heroOutOfView && mode === 'stress';
-  strip.classList.toggle('is-visible', show);
-  strip.setAttribute('aria-hidden', String(!show));
-}
-
-function setupHeroObserver() {
-  const anchor = el('heroMonthlyAnchor');
-  if (!anchor || typeof IntersectionObserver === 'undefined') return;
-  const io = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0];
-      heroOutOfView = !entry.isIntersecting;
-      syncStickyStrip();
-    },
-    { threshold: 0.15, rootMargin: '-56px 0px 0px 0px' }
-  );
-  io.observe(anchor);
-}
-
+// ---------- UI Rendering ----------
 function stateClass(s) {
   if (s === 'good') return 'is-good';
   if (s === 'warn') return 'is-warn';
@@ -847,15 +1147,19 @@ function levelClass(lvl) {
   return 'is-bad';
 }
 
-function renderCompareSheet() {
+function renderCompareStrip() {
+  const openBtn = el('openCompareBtn');
+  const saveBtn = el('saveCompareBtn');
   const grid = el('compareGrid');
   const emptyHint = el('compareEmptyHint');
-  const openBtn = el('openCompareBtn');
 
-  el('saveCompareBtn').textContent = `+ 暂存对比 (${savedHouses.length}/3)`;
-  openBtn.hidden = savedHouses.length === 0;
-  openBtn.textContent = `对比 (${savedHouses.length})`;
-  emptyHint.hidden = savedHouses.length > 0;
+  if (saveBtn) saveBtn.textContent = `+ 暂存对比 (${savedHouses.length}/3)`;
+  if (openBtn) {
+    openBtn.hidden = savedHouses.length === 0;
+    openBtn.textContent = `对比 (${savedHouses.length})`;
+  }
+  if (emptyHint) emptyHint.hidden = savedHouses.length > 0;
+  if (!grid) return;
 
   grid.replaceChildren(
     ...savedHouses.map((item, idx) => {
@@ -868,7 +1172,7 @@ function renderCompareSheet() {
       card.innerHTML = `
         <div class="compare-item-head">
           <span class="compare-item-title">方案 ${idx + 1} · ${item.label}</span>
-          <button type="button" class="compare-del-btn pressable" data-del-idx="${idx}" aria-label="删除方案">×</button>
+          <button type="button" class="compare-del-btn" data-del-idx="${idx}" aria-label="删除方案">×</button>
         </div>
         <div class="compare-kv"><span>总价/首付</span><strong>${item.priceDownText}</strong></div>
         <div class="compare-kv"><span>月供/实掏</span><strong>${item.monthlyText}</strong></div>
@@ -876,12 +1180,13 @@ function renderCompareSheet() {
         <div class="compare-kv"><span>断收可撑</span><strong>${item.runwayText}</strong></div>
         <div class="compare-kv"><span>综合判定</span><strong class="${riskCls}">${item.riskText}</strong></div>
       `;
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.compare-del-btn')) {
+
+      const selectOrDelete = (e) => {
+        if (e.target && e.target.closest('.compare-del-btn')) {
           e.stopPropagation();
           savedHouses.splice(idx, 1);
           saveCompareList();
-          renderCompareSheet();
+          renderCompareStrip();
           showToast('已移除该对比方案');
           return;
         }
@@ -889,8 +1194,16 @@ function renderCompareSheet() {
         if (restored) {
           state = { ...DEFAULT_INPUT, ...restored };
           render();
-          sheets.close();
+          sheetController?.close('sheetCompare');
           showToast(`已切回：${item.label}`);
+        }
+      };
+
+      card.addEventListener('click', selectOrDelete);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectOrDelete(e);
         }
       });
       return card;
@@ -907,10 +1220,12 @@ function renderBudgetMode() {
     if (node && document.activeElement !== node) node.value = String(val);
   };
   setVal('bgCash', state.cash);
+  setVal('bgExtra', state.extra);
   setVal('bgIncome', round2((Number(state.primaryInc) || 0) + (Number(state.spouseInc) || 0)));
   setVal('bgExpenses', round2((Number(state.mandatory) || 0) + (Number(state.flex) || 0)));
 
-  budgetMaxAnim.set(guide.safeMaxPrice > 0 ? guide.safeMaxPrice : 0);
+  const targetBudget = guide.safeMaxPrice > 0 ? guide.safeMaxPrice : 0;
+  updateAnimatedNumber('budgetMaxPrice', 'budgetMaxPrice', targetBudget, String(targetBudget));
   el('budgetDownRange').textContent = guide.downRangeText;
   el('budgetMonthlyCap').textContent = `${guide.monthlyCapText} 元 / 月`;
 
@@ -928,7 +1243,7 @@ function renderBudgetMode() {
   });
 }
 
-function setMode(nextMode, immediate = false) {
+function setMode(nextMode) {
   mode = nextMode === 'budget' ? 'budget' : 'stress';
   el('budgetSection').hidden = mode !== 'budget';
   el('mainModeWrap').hidden = mode !== 'stress';
@@ -936,12 +1251,14 @@ function setMode(nextMode, immediate = false) {
   el('tabStressMode').setAttribute('aria-selected', String(mode === 'stress'));
   el('tabBudgetMode').classList.toggle('active', mode === 'budget');
   el('tabBudgetMode').setAttribute('aria-selected', String(mode === 'budget'));
-  segMode.sync(immediate);
-  syncStickyStrip();
-  if (mode === 'budget') renderBudgetMode();
+  modeSeg?.sync(false);
+  syncStickyVisibility();
+  if (mode === 'budget') {
+    renderBudgetMode();
+  }
 }
 
-function render(immediateAccordions = false) {
+function render() {
   const vm = buildViewModel(state);
   lastVm = vm;
 
@@ -994,13 +1311,9 @@ function render(immediateAccordions = false) {
   el('bridgeDot').className = `status-dot ${riskCls}`;
   el('bridgeResult').textContent = display.bridgeResult;
 
-  // Sheet live headers
-  el('sheetLoanLive').textContent = `当前月供 ${display.monthlyText} 元 · ${display.interestText}`;
-  el('sheetSplitLive').textContent = `买后剩 ${display.remainingText} · 断收可撑 ${display.runwayText}`;
-
   // Module 1
   el('payLabel').textContent = display.payLabel;
-  heroMonthlyAnim.set(result.first);
+  updateAnimatedNumber('heroMonthly', 'heroMonthly', result.first, display.monthlyText);
   el('heroSub').textContent = display.heroSub;
   el('lblLoan').textContent = display.totalLoanText;
   el('lblInterest').textContent = display.interestText;
@@ -1010,6 +1323,16 @@ function render(immediateAccordions = false) {
   el('downPctText').textContent = `首付 ${display.downPct}%`;
   el('loanSync').innerHTML = `贷款 <strong class="text-white">${Math.max(0, Number(input.price) - Number(input.down))} 万</strong>`;
   el('loanPlanSummaryText').textContent = display.loanPlanSummary;
+
+  // Sheet live summaries
+  const loanLive = el('sheetLoanLive');
+  if (loanLive) {
+    loanLive.textContent = `当前月供 ${display.monthlyText} 元 · ${display.interestText}`;
+  }
+  const splitLive = el('sheetSplitLive');
+  if (splitLive) {
+    splitLive.textContent = `买后剩 ${display.remainingText} · 断收可撑 ${display.runwayText}`;
+  }
 
   el('bankRateBox').classList.toggle('is-dim', input.type === 'fund');
   el('fundRateBox').classList.toggle('is-dim', input.type === 'bank');
@@ -1023,14 +1346,10 @@ function render(immediateAccordions = false) {
   });
   document.querySelectorAll('.type-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === input.type));
   document.querySelectorAll('.method-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === input.method));
-  segType.sync(false);
-  segMethod.sync(false);
+  loanTypeSeg?.sync(false);
+  repayMethodSeg?.sync(false);
 
   // Module 2
-  el('extraValBadge').textContent = `${input.extra} 万`;
-  document.querySelectorAll('.extra-preset-btn').forEach((b) => {
-    b.classList.toggle('active', Boolean(input.autoExtra) && b.dataset.extraPreset === input.extraPreset);
-  });
   document.querySelectorAll('.reserve-preset-btn').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.reservePreset) === Number(input.reserve));
   });
@@ -1066,13 +1385,23 @@ function render(immediateAccordions = false) {
   el('kpiSurplusFormula').textContent = display.surplusFormula;
 
   // Risk cards (spring height + opacity)
+  el('cardCareer').classList.toggle('on', Boolean(input.careerOn));
   el('careerSub').textContent = display.careerSub;
-  el('eduSub').textContent = display.eduSub;
-  el('oneOffSub').textContent = display.oneOffSub;
-  el('rateSub').textContent = display.rateSub;
-  el('spouseZeroBtn').hidden = !display.hasSpouse;
-  riskAccordions.syncAll(input, immediateAccordions);
+  setRiskCardOpen('career', Boolean(input.careerOn));
 
+  el('cardEdu').classList.toggle('on', Boolean(input.eduOn));
+  el('eduSub').textContent = display.eduSub;
+  setRiskCardOpen('edu', Boolean(input.eduOn));
+
+  el('cardOneOff').classList.toggle('on', Boolean(input.oneOffOn));
+  el('oneOffSub').textContent = display.oneOffSub;
+  setRiskCardOpen('oneOff', Boolean(input.oneOffOn));
+
+  el('cardRate').classList.toggle('on', Boolean(input.rateOn));
+  el('rateSub').textContent = display.rateSub;
+  setRiskCardOpen('rate', Boolean(input.rateOn));
+
+  el('spouseZeroBtn').hidden = !display.hasSpouse;
   document.querySelectorAll('.cmode-btn').forEach((b) => b.classList.toggle('amber-active', b.dataset.cmode === input.careerMode));
   document.querySelectorAll('.cmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.cmonth) === Number(input.careerMonth)));
   document.querySelectorAll('.etier-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.etier) === Number(input.eduTier)));
@@ -1089,8 +1418,8 @@ function render(immediateAccordions = false) {
     el('collisionBanner').textContent = '⚠ ' + display.collisionText;
   }
 
-  // Persistent morphable + scrubbable chart
-  cashflowChart.update(chart);
+  // Persistent morphing chart & verdicts
+  renderChart(chart);
   el('scenarioVerdicts').replaceChildren(
     ...display.scenarioNotes.map((s) => {
       const row = document.createElement('div');
@@ -1122,64 +1451,86 @@ function render(immediateAccordions = false) {
   );
   el('replanNote').textContent = display.replanNote;
 
-  renderCompareSheet();
+  renderCompareStrip();
   saveState();
 }
 
-function applyStep(field, delta) {
-  if (field === 'price') {
-    updatePrice((Number(state.price) || 0) + delta);
-  } else if (field === 'down') {
-    state.lockReserveToDown = false;
-    state.down = Math.min(Number(state.price) || 0, Math.max(0, (Number(state.down) || 0) + delta));
-  } else if (field === 'reserve') {
-    state.reserve = Math.max(0, (Number(state.reserve) || 0) + delta);
-  }
-  render();
+// ---------- Delegated Instant Press Feedback ----------
+function bindPressFeedback() {
+  let pressedEl = null;
+  const clearPressed = () => {
+    if (pressedEl) {
+      pressedEl.classList.remove('is-pressed');
+      pressedEl = null;
+    }
+  };
+
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const target = e.target.closest('.pressable, .mode-btn, .m-seg-btn');
+    if (!target || target.disabled) return;
+    if (pressedEl && pressedEl !== target) pressedEl.classList.remove('is-pressed');
+    pressedEl = target;
+    target.classList.add('is-pressed');
+  });
+
+  document.addEventListener('pointerup', clearPressed, { passive: true });
+  document.addEventListener('pointercancel', clearPressed, { passive: true });
+  window.addEventListener('blur', clearPressed, { passive: true });
 }
 
-function bindHoldToAccelerateSteppers() {
+// ---------- Hold-to-Accelerate Steppers ----------
+function bindHoldSteppers() {
   document.querySelectorAll('.step-btn, .step-mini-btn').forEach((btn) => {
     const field = btn.dataset.stepField;
     const delta = Number(btn.dataset.stepDelta) || 0;
     let holdTimer = 0;
     let repeatTimer = 0;
-    let ticks = 0;
-    let active = false;
+    let activePointerId = null;
 
-    const stop = () => {
-      active = false;
+    const stopRepeat = () => {
       clearTimeout(holdTimer);
       clearTimeout(repeatTimer);
       holdTimer = 0;
       repeatTimer = 0;
+      activePointerId = null;
     };
 
-    const scheduleNext = () => {
-      if (!active) return;
-      ticks += 1;
-      applyStep(field, delta);
-      // Gradually accelerate from 125ms down to 45ms
-      const nextDelay = Math.max(45, 125 - ticks * 8);
-      repeatTimer = setTimeout(scheduleNext, nextDelay);
+    const startRepeatLoop = (delayMs, stepCount) => {
+      repeatTimer = setTimeout(() => {
+        if (activePointerId === null) return;
+        applyStep(field, delta);
+        const nextDelay = stepCount < 3 ? 130 : stepCount < 8 ? 85 : 55;
+        startRepeatLoop(nextDelay, stepCount + 1);
+      }, delayMs);
     };
 
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
-      stop();
-      active = true;
-      ticks = 0;
-      // Respond IMMEDIATELY on pointerdown (kill latency)
+      stopRepeat();
+      activePointerId = e.pointerId;
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture edge cases.
+      }
       applyStep(field, delta);
-      holdTimer = setTimeout(scheduleNext, 360);
+      holdTimer = setTimeout(() => {
+        if (activePointerId !== null) {
+          startRepeatLoop(150, 0);
+        }
+      }, 360);
     });
 
-    btn.addEventListener('pointerup', stop);
-    btn.addEventListener('pointercancel', stop);
-    btn.addEventListener('pointerleave', stop);
+    btn.addEventListener('pointerup', stopRepeat);
+    btn.addEventListener('pointercancel', stopRepeat);
+    btn.addEventListener('lostpointercapture', stopRepeat);
+    btn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') stopRepeat();
+    });
 
-    // Keyboard accessibility fallback
+    // Keyboard accessibility (Enter / Space)
     btn.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -1189,41 +1540,61 @@ function bindHoldToAccelerateSteppers() {
   });
 }
 
-function bindPressFeedback() {
-  let pressedEl = null;
-  const clear = () => {
-    if (pressedEl) {
-      pressedEl.classList.remove('is-pressed');
-      pressedEl = null;
-    }
-  };
-  document.addEventListener('pointerdown', (e) => {
-    const target = e.target.closest('.pressable');
-    if (!target) return;
-    clear();
-    pressedEl = target;
-    pressedEl.classList.add('is-pressed');
-  });
-  window.addEventListener('pointerup', clear, { passive: true });
-  window.addEventListener('pointercancel', clear, { passive: true });
-}
-
 function bindEvents() {
   bindPressFeedback();
-  bindHoldToAccelerateSteppers();
+  bindHoldSteppers();
+  bindChartScrubbing();
+
+  // Segmented controls
+  modeSeg = attachSegmentedIndicator(el('modeSwitch'), '.mode-btn.active');
+  loanTypeSeg = attachSegmentedIndicator(el('segLoanType'), '.type-btn.active');
+  repayMethodSeg = attachSegmentedIndicator(el('segRepayMethod'), '.method-btn.active');
+
+  // Bottom sheets
+  sheetController = createBottomSheetController((sheetId) => {
+    if (sheetId === 'sheetLoanPlan') {
+      requestAnimationFrame(() => {
+        loanTypeSeg?.sync(true);
+        repayMethodSeg?.sync(true);
+      });
+    }
+  });
+
+  el('openLoanSheetBtn').addEventListener('click', () => sheetController.open('sheetLoanPlan'));
+  el('openSplitSheetBtn').addEventListener('click', () => sheetController.open('sheetSplit'));
+  el('openCompareBtn').addEventListener('click', () => sheetController.open('sheetCompare'));
+
+  // Anchored help popover
+  const popover = createPopoverController();
+  document.querySelectorAll('.help-dot').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      popover.open(btn);
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (popover.isOpen()) {
+      popover.close();
+      return;
+    }
+    if (sheetController.isOpen()) {
+      sheetController.closeActive();
+    }
+  });
 
   // Top mode switch
   el('tabStressMode').addEventListener('click', () => setMode('stress'));
   el('tabBudgetMode').addEventListener('click', () => setMode('budget'));
 
-  // Bottom sheet triggers
-  el('openLoanSheetBtn').addEventListener('click', () => sheets.open(el('sheetLoanPlan')));
-  el('openSplitSheetBtn').addEventListener('click', () => sheets.open(el('sheetSplit')));
-  el('openCompareBtn').addEventListener('click', () => sheets.open(el('sheetCompare')));
-
   // Mode 2 inputs
   el('bgCash').addEventListener('input', (e) => {
-    state.cash = Math.max(0, Number(e.target.value) || 0);
+    state.cash = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
+    render();
+  });
+  el('bgExtra').addEventListener('input', (e) => {
+    state.extra = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
     render();
   });
   el('bgIncome').addEventListener('input', (e) => {
@@ -1244,14 +1615,11 @@ function bindEvents() {
     if (!lastBudget || !lastBudget.feasible) return;
     state.price = lastBudget.safeMaxPrice;
     state.down = lastBudget.maxSafeDown;
-    state.autoExtra = true;
-    state.extra = lastBudget.estExtra;
     setMode('stress');
     render();
     showToast(`已填入 ${lastBudget.safeMaxPrice} 万预算，继续压力测算`);
   });
 
-  // Price & Down inputs
   el('numPrice').addEventListener('input', (e) => {
     updatePrice(Number(e.target.value) || 0);
     render();
@@ -1278,50 +1646,27 @@ function bindEvents() {
     });
   });
 
-  // Anchored Help Popovers
-  const helpCopy = {
-    income: '默认按主/伴侣比例联动；若税后月薪不含双边公积金，可点下方「精确拆分」单独填公积金冲还贷。',
-    expenses: '不含新房贷；请扣掉买房后不再交的房租，补上新房物业费 / 车位费 / 取暖费。',
-  };
-  document.querySelectorAll('.help-dot').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      popover.toggle(btn, helpCopy[btn.dataset.help] || '');
-    });
-  });
-
-  // Save to compare & open compare sheet
+  // Save to compare
   el('saveCompareBtn').addEventListener('click', () => {
     if (!lastVm || !lastVm.ok) return;
     if (savedHouses.length >= 3) {
-      sheets.open(el('sheetCompare'));
-      showToast('已满 3 套，可在对比弹层中删除旧方案');
+      showToast('最多暂存 3 套对比，可先在对比面板移除一套');
+      sheetController.open('sheetCompare');
       return;
     }
     const snap = buildCompareSnapshot(state, lastVm);
     if (!snap) return;
     savedHouses.push(snap);
     saveCompareList();
-    renderCompareSheet();
-    showToast(`已暂存「${snap.label}」，点上方「对比」可查看`);
+    renderCompareStrip();
+    showToast(`已暂存「${snap.label}」至对比 (${savedHouses.length}/3)`);
   });
 
   el('clearCompareBtn').addEventListener('click', () => {
     savedHouses = [];
     saveCompareList();
-    renderCompareSheet();
+    renderCompareStrip();
     showToast('已清空对比栏');
-  });
-
-  // 3-tier tax/reno presets
-  document.querySelectorAll('.extra-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const preset = btn.dataset.extraPreset;
-      state.autoExtra = true;
-      state.extraPreset = preset;
-      state.extra = estimateExtraCost(state.price, preset);
-      render();
-    });
   });
 
   document.querySelectorAll('.reserve-preset-btn').forEach((btn) => {
@@ -1362,10 +1707,6 @@ function bindEvents() {
     el(id).addEventListener('input', (e) => {
       const val = e.target.value === '' ? '' : Number(e.target.value);
       state[key] = val;
-      if (key === 'extra') {
-        state.autoExtra = false;
-        state.extraPreset = 'custom';
-      }
       render();
     });
   });
@@ -1416,20 +1757,20 @@ function bindEvents() {
     showToast(`已将首付调至 ${state.down} 万，守住应急底线`);
   });
 
-  // Risk card toggles (click + keyboard)
+  // Risk card toggles
   const toggleMap = { career: 'careerOn', edu: 'eduOn', oneOff: 'oneOffOn', rate: 'rateOn' };
   document.querySelectorAll('[data-toggle]').forEach((head) => {
-    const flip = () => {
+    const toggle = () => {
       const k = toggleMap[head.dataset.toggle];
       if (!k) return;
       state[k] = !state[k];
       render();
     };
-    head.addEventListener('click', flip);
+    head.addEventListener('click', toggle);
     head.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        flip();
+        toggle();
       }
     });
   });
@@ -1477,7 +1818,9 @@ function bindEvents() {
 }
 
 loadInitialState();
+initRiskAnimators();
 bindEvents();
-setupHeroObserver();
-setMode('stress', true);
-render(true);
+initStickyObserver();
+setMode('stress');
+render();
+requestAnimationFrame(() => modeSeg?.sync(true));

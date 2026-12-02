@@ -7,7 +7,7 @@
   <meta name="description" content="房贷现金流计算器：免费开源的房贷与家庭现金流压力测试工具。支持反向算预算、多套房对比、算清月供与5年剩余本金、买完手里还剩多少钱、完全没收入能撑多久。">
   <title>房贷现金流计算器 · 算清月供，也算清买房后的生活</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261202">
+  <link rel="stylesheet" href="styles.css?v=20261202-2">
 </head>
 <body>
   <!-- iOS Modal Depth Wrapper -->
@@ -28,20 +28,6 @@
       </div>
       <div class="nav-edge-fade" aria-hidden="true"></div>
     </header>
-
-    <!-- Floating Sticky Strip (revealed only after hero monthly payment scrolls out of view) -->
-    <div id="stickyStrip" class="sticky-strip" aria-live="polite" aria-hidden="true">
-      <div class="sticky-pill">
-        <div class="sticky-metrics">
-          <span>月供 <strong id="barMonthly">8,327 元</strong></span>
-          <span class="sep">·</span>
-          <span>首付 <strong id="barDown">100 万</strong></span>
-          <span class="sep">·</span>
-          <span>余钱 <strong id="barRemain" class="is-good">24 万</strong></span>
-        </div>
-        <span id="barRiskBadge" class="risk-pill is-safe">风险可控</span>
-      </div>
-    </div>
 
     <main id="top" class="page-stage">
       <div class="container">
@@ -87,11 +73,18 @@
             </div>
           </div>
 
-          <div class="grid-3">
+          <div class="grid-2-core">
             <label class="input-box">
               <span>手头可用现金</span>
               <div class="input-wrap">
                 <input id="bgCash" type="number" inputmode="decimal" step="5" min="0" value="150" class="clean-input">
+                <em class="suffix">万</em>
+              </div>
+            </label>
+            <label class="input-box">
+              <span>税费 + 装修预算</span>
+              <div class="input-wrap">
+                <input id="bgExtra" type="number" inputmode="decimal" step="1" min="0" value="26" placeholder="含契税/中介/装修，可填 0" class="clean-input">
                 <em class="suffix">万</em>
               </div>
             </label>
@@ -113,17 +106,11 @@
 
           <div class="budget-chips-panel">
             <div class="chip-line">
-              <span class="small-muted">想留应急底线：</span>
-              <button type="button" data-bg-reserve="10" class="bg-reserve-btn m-chip pressable">10 万</button>
-              <button type="button" data-bg-reserve="20" class="bg-reserve-btn m-chip pressable active">20 万</button>
-              <button type="button" data-bg-reserve="30" class="bg-reserve-btn m-chip pressable">30 万</button>
-              <button type="button" data-bg-reserve="50" class="bg-reserve-btn m-chip pressable">50 万</button>
-            </div>
-            <div class="chip-line">
-              <span class="small-muted">税费+装修档位：</span>
-              <button type="button" data-extra-preset="new" class="extra-preset-btn m-chip pressable">新房4%</button>
-              <button type="button" data-extra-preset="second" class="extra-preset-btn m-chip pressable active">二手8.5%</button>
-              <button type="button" data-extra-preset="rough" class="extra-preset-btn m-chip pressable">毛坯12%</button>
+              <span class="small-muted nowrap">想留应急底线：</span>
+              <button type="button" data-bg-reserve="10" class="bg-reserve-btn m-chip pressable nowrap">10 万</button>
+              <button type="button" data-bg-reserve="20" class="bg-reserve-btn m-chip pressable nowrap active">20 万</button>
+              <button type="button" data-bg-reserve="30" class="bg-reserve-btn m-chip pressable nowrap">30 万</button>
+              <button type="button" data-bg-reserve="50" class="bg-reserve-btn m-chip pressable nowrap">50 万</button>
             </div>
           </div>
 
@@ -245,6 +232,14 @@
                 </div>
               </label>
 
+              <label class="input-box">
+                <span>税费 + 装修预算</span>
+                <div class="input-wrap">
+                  <input id="inExtra" type="number" inputmode="decimal" step="1" min="0" value="26" placeholder="含契税/中介/装修，可填 0" class="clean-input">
+                  <em class="suffix">万</em>
+                </div>
+              </label>
+
               <div class="input-box">
                 <span class="row-between">
                   <label for="inTotalIncome">全家月收入</label>
@@ -266,13 +261,16 @@
                   <em class="suffix">万</em>
                 </div>
               </div>
+            </div>
 
-              <div class="input-box">
-                <span class="row-between">
-                  <label for="inReserve" class="nowrap">应急底线</label>
-                  <button id="lockReserveBtn" type="button" class="mini-tag-btn pressable nowrap">联动首付：关</button>
-                </span>
-                <div class="stepper-mini">
+            <!-- EMERGENCY RESERVE BAR (Full-width, zero orphan grid slot) -->
+            <div class="reserve-bar">
+              <div class="row-between">
+                <label for="inReserve" class="field-title nowrap">想留应急底线</label>
+                <button id="lockReserveBtn" type="button" class="mini-tag-btn pressable nowrap">联动首付：关</button>
+              </div>
+              <div class="reserve-bar-row">
+                <div class="stepper-mini reserve-stepper">
                   <button type="button" data-step-field="reserve" data-step-delta="-5" class="step-mini-btn pressable" aria-label="底线减5万">−</button>
                   <div class="step-mini-input-wrap">
                     <input id="inReserve" type="number" inputmode="decimal" step="5" min="0" value="20" class="clean-input center-input">
@@ -280,22 +278,11 @@
                   </div>
                   <button type="button" data-step-field="reserve" data-step-delta="5" class="step-mini-btn pressable" aria-label="底线加5万">+</button>
                 </div>
-              </div>
-            </div>
-
-            <!-- QUICK CHIPS: 3-TIER TAX/RENO + RESERVE -->
-            <div class="quick-strip">
-              <div class="chip-line">
-                <span class="small-muted nowrap">税费+装修 <strong id="extraValBadge" class="text-white">26 万</strong>：</span>
-                <button type="button" data-extra-preset="new" class="extra-preset-btn m-chip pressable nowrap">新房4%</button>
-                <button type="button" data-extra-preset="second" class="extra-preset-btn m-chip pressable nowrap active">二手8.5%</button>
-                <button type="button" data-extra-preset="rough" class="extra-preset-btn m-chip pressable nowrap">毛坯12%</button>
-              </div>
-              <div class="chip-line">
-                <span class="small-muted nowrap">应急底线快捷：</span>
-                <button type="button" data-reserve-preset="10" class="reserve-preset-btn m-chip pressable nowrap">10万</button>
-                <button type="button" data-reserve-preset="20" class="reserve-preset-btn m-chip pressable nowrap active">20万</button>
-                <button type="button" data-reserve-preset="30" class="reserve-preset-btn m-chip pressable nowrap">30万</button>
+                <div class="chip-row">
+                  <button type="button" data-reserve-preset="10" class="reserve-preset-btn m-chip pressable nowrap">10万</button>
+                  <button type="button" data-reserve-preset="20" class="reserve-preset-btn m-chip pressable nowrap active">20万</button>
+                  <button type="button" data-reserve-preset="30" class="reserve-preset-btn m-chip pressable nowrap">30万</button>
+                </div>
               </div>
             </div>
 
@@ -540,6 +527,20 @@
     </main>
   </div>
 
+  <!-- Floating Sticky Strip (outside #appViewport so position:fixed never gets trapped by transforms) -->
+  <div id="stickyStrip" class="sticky-strip" aria-live="polite" aria-hidden="true">
+    <div class="sticky-pill">
+      <div class="sticky-metrics">
+        <span>月供 <strong id="barMonthly">8,327 元</strong></span>
+        <span class="sep">·</span>
+        <span>首付 <strong id="barDown">100 万</strong></span>
+        <span class="sep">·</span>
+        <span>余钱 <strong id="barRemain" class="is-good">24 万</strong></span>
+      </div>
+      <span id="barRiskBadge" class="risk-pill is-safe">风险可控</span>
+    </div>
+  </div>
+
   <!-- ANCHORED HELP POPOVER (origin-aware scale from ? button) -->
   <div id="helpPopover" class="help-popover" role="tooltip" aria-hidden="true">
     <p id="helpPopoverText" class="help-popover-text"></p>
@@ -626,7 +627,7 @@
       <button type="button" class="sheet-done-btn pressable" data-sheet-close>完成</button>
     </div>
     <div class="sheet-body">
-      <div class="grid-3-even">
+      <div class="grid-3">
         <label class="input-box">
           <span>主收入（税后/月）</span>
           <div class="input-wrap">
@@ -635,19 +636,21 @@
           </div>
         </label>
         <label class="input-box">
-          <span>伴侣/其他月收入</span>
+          <span>伴侣/其他收入</span>
           <div class="input-wrap">
             <input id="inSpouseInc" type="number" inputmode="decimal" step="0.1" min="0" value="0.9" class="clean-input">
             <em class="suffix">万</em>
           </div>
         </label>
         <label class="input-box">
-          <span>公积金冲还贷（月）</span>
+          <span>公积金冲还贷</span>
           <div class="input-wrap">
             <input id="inFundOffset" type="number" inputmode="decimal" step="0.05" min="0" value="0" class="clean-input">
             <em class="suffix">万</em>
           </div>
         </label>
+      </div>
+      <div class="grid-2-core">
         <label class="input-box">
           <span>固定月支出（刚性）</span>
           <div class="input-wrap">
@@ -659,13 +662,6 @@
           <span>日常浮动支出（可省）</span>
           <div class="input-wrap">
             <input id="inFlex" type="number" inputmode="decimal" step="0.1" min="0" value="0.3" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-        <label class="input-box">
-          <span>税费+装修微调</span>
-          <div class="input-wrap">
-            <input id="inExtra" type="number" inputmode="decimal" step="1" min="0" value="26" class="clean-input">
             <em class="suffix">万</em>
           </div>
         </label>
@@ -696,6 +692,6 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.mjs?v=20261202"></script>
+  <script type="module" src="app.mjs?v=20261202-2"></script>
 </body>
 </html>

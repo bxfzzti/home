@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   APP_NAME,
-  EXTRA_PRESETS,
   loan,
-  estimateExtraCost,
   calculate,
   buildViewModel,
   buildBudgetGuide,
@@ -285,11 +283,14 @@ test('v8: 5-year early-exit truth sums to total loan principal', () => {
   assert.ok(vm.display.fiveYearTruth.includes('前 5 年仅还本金'));
 });
 
-test('v8: 3-tier EXTRA_PRESETS compute 4% / 8.5% / 12% accurately', () => {
-  assert.equal(EXTRA_PRESETS.length, 3);
-  assert.equal(estimateExtraCost(300, 'new'), 12);
-  assert.equal(estimateExtraCost(300, 'second'), 26);
-  assert.equal(estimateExtraCost(300, 'rough'), 36);
+test('v8: buildBudgetGuide uses fixed user extra (including 0) without percentage scaling', () => {
+  const withZeroExtra = buildBudgetGuide({ ...DEFAULT_INPUT, cash: 150, extra: 0, reserve: 20 });
+  const withThirtyExtra = buildBudgetGuide({ ...DEFAULT_INPUT, cash: 150, extra: 30, reserve: 20 });
+  assert.equal(withZeroExtra.estExtra, 0);
+  assert.equal(withThirtyExtra.estExtra, 30);
+  assert.equal(withZeroExtra.maxSafeDown, 130);
+  assert.equal(withThirtyExtra.maxSafeDown, 100);
+  assert.ok(withZeroExtra.safeMaxPrice >= withThirtyExtra.safeMaxPrice);
 });
 
 test('v8: buildBudgetGuide and buildCompareSnapshot match across web and miniprogram', () => {

@@ -1,8 +1,6 @@
 export {
   APP_NAME,
   MIN_DOWN_RATIO,
-  DEFAULT_EXTRA_RATIO,
-  EXTRA_PRESETS,
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
@@ -12,8 +10,6 @@ export {
   formatWan,
   number,
   loan,
-  getExtraRatio,
-  estimateExtraCost,
   estimateSafeMaxPrice,
   normalizeInput,
   calculate,

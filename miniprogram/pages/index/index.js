@@ -3,8 +3,6 @@ const {
   DEFAULT_INPUT,
   LOAN_TYPES,
   REPAY_METHODS,
-  EXTRA_PRESETS,
-  estimateExtraCost,
   buildViewModel,
   buildBudgetGuide,
   buildCompareSnapshot,
@@ -58,7 +56,6 @@ Page({
     form: normalizeForm(DEFAULT_INPUT),
     loanTypes: LOAN_TYPES,
     repayMethods: REPAY_METHODS,
-    extraPresets: EXTRA_PRESETS,
     pricePresets: PRICE_PRESETS,
     reservePresets: RESERVE_PRESETS,
     budgetReservePresets: BUDGET_RESERVE_PRESETS,
@@ -181,9 +178,6 @@ Page({
       const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
       next.down = Math.min(p, Math.max(0, Math.round((p * ratio) / 5) * 5));
     }
-    if (next.autoExtra) {
-      next.extra = estimateExtraCost(p, next.extraPreset);
-    }
     return next;
   },
 
@@ -213,17 +207,6 @@ Page({
     this.recompute({ ...this.data.form, reserve: val }, true);
   },
 
-  onExtraPresetTap(e) {
-    const preset = e.currentTarget.dataset.preset;
-    const next = {
-      ...this.data.form,
-      autoExtra: true,
-      extraPreset: preset,
-      extra: estimateExtraCost(this.data.form.price, preset),
-    };
-    this.recompute(next, true);
-  },
-
   onTotalIncomeInput(e) {
     const safeTotal = Math.max(0, Number(e.detail.value) || 0);
     const cur = this.data.form;
@@ -251,8 +234,6 @@ Page({
       ...form,
       price: budget.safeMaxPrice,
       down: budget.maxSafeDown,
-      autoExtra: true,
-      extra: budget.estExtra,
     };
     this._chartCanvas = null;
     this.setData({ mode: 'stress' }, () => {
@@ -320,10 +301,6 @@ Page({
     let next = { ...this.data.form, [field]: value };
     if (field === 'down') {
       next.lockReserveToDown = false;
-    }
-    if (field === 'extra') {
-      next.autoExtra = false;
-      next.extraPreset = 'custom';
     }
     if (field === 'price') {
       const newPrice = Number(value);
