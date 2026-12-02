@@ -573,10 +573,9 @@
   color: #7a7a7e;
 }
 
-.st-good, .lvl-充裕 { color: #30d158 !important; }
-.st-warn, .lvl-一般 { color: #ffba71 !important; }
-.st-bad, .lvl-偏紧, .lvl-告急 { color: #ff453a !important; }
-.lvl-未开启 { color: #7a7a7e !important; }
+.st-good { color: #30d158 !important; }
+.st-warn { color: #ffba71 !important; }
+.st-bad { color: #ff453a !important; }
 
 .risk-section {
   display: flex;

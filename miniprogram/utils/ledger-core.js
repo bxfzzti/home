@@ -185,7 +185,7 @@ function normalizeInput(raw = {}) {
   const p = { ...DEFAULT_INPUT, ...raw };
 
   if (raw.extra === undefined && (raw.fees !== undefined || raw.renovation !== undefined)) {
-    p.extra = (Number(raw.fees ?? p.fees) || 0) + (Number(raw.renovation ?? p.renovation) || 0);
+    p.extra = (Number(raw.fees !== undefined ? raw.fees : p.fees) || 0) + (Number(raw.renovation !== undefined ? raw.renovation : p.renovation) || 0);
   }
   if (raw.primaryInc === undefined && raw.spouseInc === undefined && raw.income !== undefined) {
     p.primaryInc = Number(raw.income) || 0;
@@ -267,7 +267,7 @@ function calculate(input) {
     const values = [cash];
     let breach = cash < p.reserve * 10000 ? 0 : null;
     for (let i = 0; i < horizon; i++) {
-      cash += (p.income * (1 - drop / 100) - p.expenses) * 10000 - (payments[i] ?? 0);
+      cash += (p.income * (1 - drop / 100) - p.expenses) * 10000 - (payments[i] || 0);
       values.push(cash);
       if (breach === null && cash < p.reserve * 10000) breach = i + 1;
     }
@@ -384,7 +384,7 @@ function buildViewModel(rawInput) {
     const extra = number(input.extra, '税费与装修');
     const primaryInc = number(input.primaryInc, '主收入');
     const spouseInc = number(input.spouseInc, '伴侣/其他月收入');
-    const fundOffset = number(input.fundOffset ?? 0, '每月公积金冲还贷');
+    const fundOffset = number(input.fundOffset !== undefined ? input.fundOffset : 0, '每月公积金冲还贷');
     const mandatory = number(input.mandatory, '固定月支出');
     const flex = number(input.flex, '日常浮动支出');
     const reserve = number(input.reserve, '应急现金底线');
@@ -413,7 +413,9 @@ function buildViewModel(rawInput) {
     const months5y = Math.min(60, payments.length);
     let principalPaid5y = 0;
     for (let i = 0; i < months5y; i++) {
-      principalPaid5y += (fundRes.payments[i]?.principal || 0) + (bankRes.payments[i]?.principal || 0);
+      principalPaid5y +=
+        (fundRes.payments[i] ? fundRes.payments[i].principal : 0) +
+        (bankRes.payments[i] ? bankRes.payments[i].principal : 0);
     }
     const remainingDebt5y = Math.max(0, totalLoan * 10000 - principalPaid5y);
     const fiveYearTruth =
@@ -429,7 +431,9 @@ function buildViewModel(rawInput) {
     const altMethod = input.method === 'annuity' ? 'principal' : 'annuity';
     const altFund = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, altMethod);
     const altBank = loan(bankLoan * 10000, input.type === 'fund' ? 0 : bankRate, years, altMethod);
-    const altFirst = (altFund.payments[0]?.payment || 0) + (altBank.payments[0]?.payment || 0);
+    const altFirst =
+      (altFund.payments[0] ? altFund.payments[0].payment : 0) +
+      (altBank.payments[0] ? altBank.payments[0].payment : 0);
 
     const remaining = (cash - down - extra) * 10000;
     const totalInc = primaryInc + spouseInc;
@@ -485,7 +489,7 @@ function buildViewModel(rawInput) {
       for (let m = 1; m <= 36; m++) {
         let inc = totalInc;
         let spend = mandatory + flex;
-        let pmt = payments[m - 1] ?? 0;
+        let pmt = payments[m - 1] || 0;
         let offsetYuan = fundOffsetYuan;
         let oneOff = 0;
 
@@ -501,7 +505,9 @@ function buildViewModel(rawInput) {
           offsetYuan = fundOffsetYuan * incRatio;
           if (input.eduOn && m >= eduMonth) spend += eduMonthly;
           if (input.rateOn && m >= rateMonth) {
-            pmt = (fHike.payments[m - 1]?.payment || 0) + (bHike.payments[m - 1]?.payment || 0);
+            pmt =
+              (fHike.payments[m - 1] ? fHike.payments[m - 1].payment : 0) +
+              (bHike.payments[m - 1] ? bHike.payments[m - 1].payment : 0);
           }
           if (input.oneOffOn && m === oneOffMonth) oneOff = oneOffAmt * 10000;
         } else if (kind === 'SEVERE') {
@@ -509,7 +515,9 @@ function buildViewModel(rawInput) {
           offsetYuan = 0;
           spend = mandatory + (input.eduOn && m >= eduMonth ? eduMonthly : 0);
           if (input.rateOn && m >= rateMonth) {
-            pmt = (fHike.payments[m - 1]?.payment || 0) + (bHike.payments[m - 1]?.payment || 0);
+            pmt =
+              (fHike.payments[m - 1] ? fHike.payments[m - 1].payment : 0) +
+              (bHike.payments[m - 1] ? bHike.payments[m - 1].payment : 0);
           }
           if (input.oneOffOn && m === oneOffMonth) oneOff = oneOffAmt * 10000;
         }
@@ -830,8 +838,8 @@ function buildAiSkillPrompt(rawInput, vmOrResult, options = {}) {
   if (input.oneOffOn) activeShocks.push(display ? display.oneOffSub : '大额支出');
   if (input.rateOn) activeShocks.push(display ? display.rateSub : '房贷利率上浮');
 
-  const rentStr = String(input.currentRent ?? '').trim();
-  const bonusStr = String(input.annualBonus ?? '').trim();
+  const rentStr = String(input.currentRent != null ? input.currentRent : '').trim();
+  const bonusStr = String(input.annualBonus != null ? input.annualBonus : '').trim();
 
   const lines = [
     includeUrl
