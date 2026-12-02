@@ -31,3 +31,4 @@ private/
 /family-context*.json
 /recordings*.json
 /reviews*.json
+.cloudflare/
