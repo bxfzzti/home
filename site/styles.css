@@ -1253,3 +1253,249 @@ a { color: inherit; }
     border-color: rgba(255, 255, 255, 0.5) !important;
   }
 }
+
+/* ============================================================================
+ * APPLE.COM LIGHT MODE THEME (2026-12-03)
+ * Clean off-white canvas (#f5f5f7), crisp white cards (#fff), Space Black ink
+ * (#1d1d1f), Apple Store Blue (#0071e3), restrained gradient accents.
+ * ============================================================================ */
+html, body, .app-viewport {
+  background: #f5f5f7;
+  color: #1d1d1f;
+}
+.page-stage {
+  background:
+    radial-gradient(80% 340px at 50% 0%, rgba(141, 159, 255, 0.14), rgba(188, 130, 243, 0.08) 45%, transparent 74%),
+    #f5f5f7;
+}
+.glass-nav {
+  background: rgba(251, 251, 253, 0.82);
+}
+.nav-edge-fade {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.05), transparent);
+}
+.brand, .text-white, .hero-number, .section-h2, .bridge-title, .panel-title,
+.risk-name, .compare-title, .compare-item-title, .compare-kv strong,
+.budget-meta-item strong, .sheet-title, .sticky-metrics strong,
+.kpi-val, .scrub-month, .scrub-vals strong {
+  color: #1d1d1f;
+}
+.brand-icon { color: #fff; }
+.nav-links, .hero-sub, .muted-label, .small-muted, .section-sub, .hero-desc,
+.unit-muted, .kpi-label, .bridge-sub, .input-box, .compare-kv, .verdict-list {
+  color: #6e6e73;
+}
+.small-light, .five-year-truth, .field-title, .summary-text, .scrub-vals {
+  color: #3a3a3c;
+}
+.kpi-formula, .suffix, .footer, .chart-hint-badge { color: #86868b; }
+.nav-links a:hover { color: #1d1d1f; }
+.nav-reset {
+  border-color: rgba(0, 0, 0, 0.12);
+  background: rgba(0, 0, 0, 0.04);
+  color: #3a3a3c;
+}
+.nav-reset:hover { background: rgba(0, 0, 0, 0.08); color: #1d1d1f; }
+.hero-badge {
+  color: #3a3a3c;
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+.sticky-pill {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+}
+.sticky-metrics { color: #6e6e73; }
+.sticky-metrics .sep { color: rgba(0, 0, 0, 0.18); }
+
+.mode-switch, .m-seg {
+  background: #e8e8ed;
+  border-color: rgba(0, 0, 0, 0.04);
+}
+.seg-indicator {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.09);
+}
+.mode-btn, .m-seg-btn { color: #6e6e73; }
+.mode-btn.active, .m-seg-btn.active { color: #1d1d1f; }
+
+.dark-card, .bridge-strip {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+.bridge-strip:hover { border-color: rgba(0, 113, 227, 0.35); }
+.bridge-arrow, .accent-pct, .summary-caret, .text-link-btn, .footer a { color: #0071e3; }
+
+.budget-hero {
+  background: linear-gradient(135deg, #f2f6ff 0%, #f7f2ff 58%, #fff4f6 100%);
+  border-color: rgba(0, 113, 227, 0.16);
+}
+.budget-meta-grid { border-top-color: rgba(0, 0, 0, 0.07); }
+.budget-chips-panel, .stepper-card, .sub-panel, .kpi-card, .quick-strip,
+.reserve-bar, .sheet-trigger-bar, .fund-quota-row, .compare-box, .compare-item,
+.five-year-truth, .chart-panel, .chart-scrub-bar, .risk-card {
+  background: #f5f5f7;
+  border-color: rgba(0, 0, 0, 0.06);
+}
+.sheet-trigger-bar:hover {
+  background: #ececf1;
+  border-color: rgba(0, 0, 0, 0.12);
+}
+.stepper-control {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.1);
+}
+.step-btn { background: #f5f5f7; color: #1d1d1f; }
+.step-btn:hover { background: #e8e8ed; }
+.step-input { color: #1d1d1f; }
+.step-input:focus { color: #0071e3; }
+.step-mini-btn {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1d1d1f;
+}
+.step-mini-btn:hover { background: #ececf1; }
+.clean-input {
+  background: #f5f5f7;
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1d1d1f;
+}
+.clean-input:focus {
+  border-color: #0071e3;
+  background: #ffffff;
+}
+.clean-input::placeholder { color: #86868b; }
+.quota-input {
+  color: #1d1d1f;
+  border-bottom-color: rgba(0, 0, 0, 0.22);
+}
+
+.progress-track { background: #e8e8ed; }
+.bar-principal { background: linear-gradient(90deg, #0071e3, #4aa8ff); }
+.bar-interest { background: linear-gradient(90deg, #9f7aea, #ff6b81); }
+
+.m-chip {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #3a3a3c;
+}
+.m-chip:hover { background: #ececf1; }
+.m-chip.active {
+  background: #0071e3;
+  border-color: #0071e3;
+  color: #ffffff;
+}
+.m-chip.amber-active {
+  background: #fff4e5;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.compare-save-btn {
+  background: #edf5ff;
+  border-color: rgba(0, 113, 227, 0.25);
+  color: #0071e3;
+}
+.compare-save-btn:hover { background: #0071e3; color: #ffffff; }
+.compare-view-btn {
+  background: #f5f5f7;
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1d1d1f;
+}
+.mini-tag-btn {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #6e6e73;
+}
+.mini-tag-btn.active {
+  background: #edf5ff;
+  border-color: rgba(0, 113, 227, 0.35);
+  color: #0071e3;
+}
+.help-dot {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.18);
+  color: #6e6e73;
+}
+.help-popover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+.help-popover-text { color: #1d1d1f; }
+
+.live-tag, .risk-pill.is-safe { background: #e8f7ee; color: #1e8e3e; border-color: rgba(30, 142, 62, 0.2); }
+.risk-pill.is-warn { background: #fef3c7; color: #b45309; border-color: rgba(180, 83, 9, 0.2); }
+.risk-pill.is-high { background: #ffe5e7; color: #d70015; border-color: rgba(215, 0, 21, 0.2); }
+.is-good { color: #1e8e3e !important; }
+.is-warn { color: #b45309 !important; }
+.is-bad { color: #d70015 !important; }
+
+.budget-hint {
+  color: #005bb5;
+  background: #edf5ff;
+  border-color: rgba(0, 113, 227, 0.18);
+}
+.replan-note {
+  border-top-color: rgba(0, 0, 0, 0.08);
+  color: #005bb5;
+}
+.risk-card.on {
+  background: #fffbeb;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.risk-body {
+  background: #ffffff;
+  border-top-color: rgba(0, 0, 0, 0.06);
+}
+.mini-switch { background: #d2d2d7; }
+.risk-card.on .mini-switch { background: #f59e0b; }
+.collision-banner {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.align-banner { color: #b45309; }
+.align-btn { background: #f59e0b; color: #ffffff; }
+.compare-box.is-accent {
+  background: linear-gradient(135deg, #f0f6ff 0%, #f5f0ff 100%);
+  border-color: rgba(0, 113, 227, 0.18);
+}
+.skill-eyebrow { color: #7c3aed; }
+
+.btn-white {
+  background: #f5f5f7;
+  color: #1d1d1f;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+.btn-white:hover { background: #e8e8ed; }
+.btn-blue { background: #0071e3; color: #ffffff; }
+.btn-blue:hover { background: #0062c4; }
+
+.sheet-backdrop { background: rgba(0, 0, 0, 0.36); }
+.apple-sheet {
+  background: rgba(255, 255, 255, 0.94);
+  border-top-color: rgba(0, 0, 0, 0.08);
+  border-left-color: rgba(0, 0, 0, 0.05);
+  border-right-color: rgba(0, 0, 0, 0.05);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.18);
+}
+.sheet-handle { background: rgba(0, 0, 0, 0.18); }
+.sheet-header { border-bottom-color: rgba(0, 0, 0, 0.07); }
+.sheet-live-sub { color: #0071e3; }
+.sheet-done-btn { background: #0071e3; }
+.compare-del-btn { background: #e8e8ed; color: #6e6e73; }
+.toast {
+  background: #1d1d1f;
+  color: #ffffff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-nav, .sticky-pill, .apple-sheet, .help-popover {
+    background: #ffffff !important;
+  }
+}

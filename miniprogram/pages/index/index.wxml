@@ -23,18 +23,18 @@
     <!-- Error Banner -->
     <view wx:if="{{!vm.ok}}" class="error-banner">{{vm.error}}</view>
 
-    <!-- Top Mode Switcher -->
+    <!-- Top Mode Switcher (Tab 1: Budget Guide | Tab 2: Stress Test) -->
     <view class="mode-switch">
-      <view
-        class="mode-btn {{mode === 'stress' ? 'active' : ''}}"
-        data-mode="stress"
-        bindtap="onSwitchMode"
-      >已看中房子 · 测压力</view>
       <view
         class="mode-btn {{mode === 'budget' ? 'active' : ''}}"
         data-mode="budget"
         bindtap="onSwitchMode"
       >还没定房 · 算能买多少钱</view>
+      <view
+        class="mode-btn {{mode === 'stress' ? 'active' : ''}}"
+        data-mode="stress"
+        bindtap="onSwitchMode"
+      >已看中房子 · 测压力</view>
     </view>
 
     <!-- MODE 2: REVERSE BUDGET GUIDE -->
@@ -109,7 +109,7 @@
         </view>
       </view>
 
-      <button wx:if="{{budget.feasible}}" class="btn-blue full-btn" bindtap="onApplyBudget">
+      <button wx:if="{{budget.feasible}}" class="btn-primary full-btn" bindtap="onApplyBudget">
         用 {{budget.safeMaxPrice}} 万切入详细压力测算 →
       </button>
       <view wx:else class="small-muted">
@@ -621,8 +621,8 @@
 
         <!-- Actions -->
         <view class="action-grid">
-          <button class="btn-white" bindtap="onCopySummary">复制测算摘要</button>
-          <button class="btn-blue" open-type="share">转发给家人一起看</button>
+          <button class="btn-secondary" bindtap="onCopySummary">复制测算摘要</button>
+          <button class="btn-primary" open-type="share">转发给家人看</button>
         </view>
       </view>
 
@@ -656,7 +656,7 @@
               </view>
             </view>
           </view>
-          <button class="btn-white full-btn" bindtap="onCopyAiPrompt">复制「当前数据 + AI 问诊提示词」</button>
+          <button class="btn-primary full-btn" bindtap="onCopyAiPrompt">复制数据 + AI 问诊提示词</button>
           <text class="small-muted center-note">不含外链，复制纯文本后粘贴给任意 AI 助手即可继续聊</text>
         </view>
       </view>

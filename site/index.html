@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#f5f5f7">
   <meta name="description" content="房贷现金流计算器：免费开源的房贷与家庭现金流压力测试工具。支持反向算预算、多套房对比、算清月供与5年剩余本金、买完手里还剩多少钱、完全没收入能撑多久。">
   <title>房贷现金流计算器 · 算清月供，也算清买房后的生活</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261202-2">
+  <link rel="stylesheet" href="styles.css?v=20261203">
 </head>
 <body>
   <!-- iOS Modal Depth Wrapper -->
@@ -36,10 +36,10 @@
           <h1 class="hero-title">房贷<span class="grad-text">现金流</span>计算器</h1>
           <p class="hero-sub">先算清每月还多少，再测清买房后手里留多少钱、遇到变故能撑多久。</p>
 
-          <!-- TOP SLIDING SEGMENTED CONTROL -->
+          <!-- TOP SLIDING SEGMENTED CONTROL (Tab 1: Budget | Tab 2: Stress) -->
           <div id="modeSwitch" class="mode-switch" role="tablist" aria-label="测算模式">
-            <button id="tabStressMode" type="button" role="tab" aria-selected="true" class="mode-btn active">已看中房子 · 测压力</button>
-            <button id="tabBudgetMode" type="button" role="tab" aria-selected="false" class="mode-btn">还没定房 · 算预算</button>
+            <button id="tabBudgetMode" type="button" role="tab" aria-selected="true" class="mode-btn active">还没定房 · 算预算</button>
+            <button id="tabStressMode" type="button" role="tab" aria-selected="false" class="mode-btn">已看中房子 · 测压力</button>
           </div>
         </section>
 
@@ -692,6 +692,6 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.mjs?v=20261202-2"></script>
+  <script type="module" src="app.mjs?v=20261203"></script>
 </body>
 </html>

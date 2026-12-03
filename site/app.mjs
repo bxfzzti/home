@@ -7,7 +7,7 @@ import {
   buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-} from './ledger-core.mjs?v=20261202-2';
+} from './ledger-core.mjs?v=20261203';
 import {
   AppleSpring,
   VelocityTracker,
@@ -15,7 +15,7 @@ import {
   rubberband,
   attachSegmentedIndicator,
   prefersReducedMotion,
-} from './spring.mjs?v=20261202-2';
+} from './spring.mjs?v=20261203';
 
 const STORAGE_KEY = 'ffp_web_state_v8';
 const COMPARE_KEY = 'ffp_web_compare_v8';
@@ -303,13 +303,13 @@ function initChartDom(svg) {
       x2: CHART_W - CHART_PAD_R,
       y1: 0,
       y2: 0,
-      stroke: 'rgba(255,255,255,0.08)',
+      stroke: 'rgba(0,0,0,0.07)',
     });
     const label = create('text', {
       x: CHART_PAD_L - 6,
       y: 0,
       'text-anchor': 'end',
-      fill: '#7a7a7e',
+      fill: '#86868b',
       'font-size': '10.5',
     });
     gridGroup.append(line, label);
@@ -323,7 +323,7 @@ function initChartDom(svg) {
     x2: CHART_W - CHART_PAD_R,
     y1: 0,
     y2: 0,
-    stroke: 'rgba(255,255,255,0.58)',
+    stroke: 'rgba(29,29,31,0.52)',
     'stroke-width': '1.2',
     'stroke-dasharray': '5 4',
   });
@@ -331,7 +331,7 @@ function initChartDom(svg) {
     x: CHART_W - CHART_PAD_R,
     y: 12,
     'text-anchor': 'end',
-    fill: '#f5f5f7',
+    fill: '#1d1d1f',
     'font-size': '10.5',
     'font-weight': '600',
   });
@@ -1821,6 +1821,6 @@ loadInitialState();
 initRiskAnimators();
 bindEvents();
 initStickyObserver();
-setMode('stress');
+setMode(window.location.search ? 'stress' : 'budget');
 render();
 requestAnimationFrame(() => modeSeg?.sync(true));

@@ -48,7 +48,7 @@ function normalizeForm(input) {
 
 Page({
   data: {
-    mode: 'stress', // 'stress' | 'budget'
+    mode: 'budget', // 'budget' (default Tab 1) | 'stress' (Tab 2)
     loanPlanOpen: false,
     splitOpen: false,
     showHelpIncome: false,
@@ -81,6 +81,7 @@ Page({
 
     const shared = decodeShareQuery(options);
     if (shared) {
+      this.setData({ mode: 'stress' });
       this.applyForm(shared, { persist: false, isSharedView: true });
       return;
     }
@@ -489,20 +490,20 @@ Page({
       const v = lo + (j * span) / 3;
       const py = y(v);
       ctx.beginPath();
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = 'rgba(0,0,0,0.07)';
       ctx.lineWidth = 1;
       ctx.setLineDash([]);
       ctx.moveTo(padLeft, py);
       ctx.lineTo(width - padRight, py);
       ctx.stroke();
 
-      ctx.fillStyle = '#7a7a7e';
+      ctx.fillStyle = '#86868b';
       ctx.fillText((v / 10000).toFixed(0), padLeft - 5, py);
     }
 
     const ry = y(reserve);
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+    ctx.strokeStyle = 'rgba(29,29,31,0.52)';
     ctx.lineWidth = 1.2;
     ctx.setLineDash([5, 4]);
     ctx.moveTo(padLeft, ry);
@@ -510,7 +511,7 @@ Page({
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#f5f5f7';
+    ctx.fillStyle = '#1d1d1f';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
     ctx.fillText(`底线 ${reserveWan}万`, width - padRight, Math.max(12, ry - 3));
@@ -533,21 +534,21 @@ Page({
         const bx = x(series.breach);
         const by = y(series.values[series.breach]);
         ctx.beginPath();
-        ctx.fillStyle = 'rgba(255,69,58,0.28)';
+        ctx.fillStyle = 'rgba(255,59,48,0.22)';
         ctx.arc(bx, by, 6, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.beginPath();
-        ctx.fillStyle = '#ff453a';
+        ctx.fillStyle = '#ff3b30';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.5;
         ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
     });
 
-    ctx.fillStyle = '#7a7a7e';
+    ctx.fillStyle = '#86868b';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     [0, 12, 24, 36].forEach((n) => {
