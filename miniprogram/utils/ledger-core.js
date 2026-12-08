@@ -286,6 +286,50 @@ function calculate(input) {
   };
 }
 
+function firstPaymentForLoan(principal, ratePct, years, method) {
+  if (principal <= 0) return 0;
+  const months = years * 12;
+  const r = ratePct / 100 / 12;
+  if (r === 0) return principal / months;
+  if (method === 'principal') return principal * (1 / months + r);
+  return (principal * r) / -Math.expm1(-months * Math.log1p(r));
+}
+
+function loanSummary(principal, ratePct, years, method = 'annuity') {
+  principal = number(principal, '贷款');
+  const rate = number(ratePct, '利率', 100) / 100 / 12;
+  const months = number(years, '年限', 50) * 12;
+  if (!Number.isInteger(months) || months < 1) {
+    throw Error('贷款期限须为1至600个整月');
+  }
+  if (method !== 'annuity' && method !== 'principal') {
+    throw Error('还款方式无效');
+  }
+  if (principal === 0) {
+    return { first: 0, last: 0, interest: 0, principal5y: 0, monthlyDecay: 0, months };
+  }
+  const m5 = Math.min(60, months);
+  if (rate === 0) {
+    const pmt = principal / months;
+    return { first: pmt, last: pmt, interest: 0, principal5y: pmt * m5, monthlyDecay: 0, months };
+  }
+  if (method === 'principal') {
+    const cap = principal / months;
+    const first = cap + principal * rate;
+    const last = cap + cap * rate;
+    const interest = ((months + 1) / 2) * principal * rate;
+    return { first, last, interest, principal5y: cap * m5, monthlyDecay: cap * rate, months };
+  }
+  const log1pR = Math.log1p(rate);
+  const first = (principal * rate) / -Math.expm1(-months * log1pR);
+  const interest = first * months - principal;
+  const principal5y =
+    m5 >= months
+      ? principal
+      : principal * (Math.expm1(m5 * log1pR) / Math.expm1(months * log1pR));
+  return { first, last: first, interest, principal5y, monthlyDecay: 0, months };
+}
+
 function estimateSafeMaxPrice({
   cash,
   extra,
@@ -299,35 +343,41 @@ function estimateSafeMaxPrice({
   fundRate,
   fundQuota,
 }) {
-  const maxPmtAllowed = totalInc * 10000 * 0.35;
+  const maxPmtAllowed = Math.max(0, totalInc * 10000 * 0.35);
   const safeFundQuota = Number.isFinite(Number(fundQuota)) ? Math.max(0, Number(fundQuota)) : 80;
   const fixedExtra = Math.max(0, Number(extra) || 0);
   const availForDown = cash - fixedExtra - reserve;
+  if (!Number.isFinite(availForDown) || availForDown < 10 * MIN_DOWN_RATIO) return 0;
 
-  function feasible(P) {
-    if (P <= 0) return true;
-    const minDown = P * MIN_DOWN_RATIO;
-    if (availForDown < minDown) return false;
-    const downUsed = Math.min(P, availForDown);
-    const totalLoan = Math.max(0, P - downUsed);
-    if (totalLoan === 0) return true;
-    const fLoan = type === 'bank' ? 0 : type === 'fund' ? totalLoan : Math.min(totalLoan, safeFundQuota);
-    const bLoan = totalLoan - fLoan;
-    const fPmt = fLoan > 0 ? loan(fLoan * 10000, fundRate, years, method).payments[0].payment : 0;
-    const bPmt = bLoan > 0 ? loan(bLoan * 10000, bankRate, years, method).payments[0].payment : 0;
-    const outOfPocket = Math.max(0, fPmt + bPmt - fundOffset * 10000);
-    return outOfPocket <= maxPmtAllowed;
+  const grossPmtCap = Math.max(0, maxPmtAllowed + (Number(fundOffset) || 0) * 10000);
+  const safeYears = number(years, '年限', 50);
+  const safeBankRate = number(bankRate, '利率', 100);
+  const safeFundRate = number(fundRate, '利率', 100);
+  const safeMethod = method === 'principal' ? 'principal' : 'annuity';
+
+  let maxLoanWan;
+  if (type === 'bank') {
+    const kb = firstPaymentForLoan(10000, safeBankRate, safeYears, safeMethod);
+    maxLoanWan = kb > 0 ? grossPmtCap / kb : 2000;
+  } else if (type === 'fund') {
+    const kf = firstPaymentForLoan(10000, safeFundRate, safeYears, safeMethod);
+    maxLoanWan = kf > 0 ? grossPmtCap / kf : 2000;
+  } else {
+    const kf = firstPaymentForLoan(10000, safeFundRate, safeYears, safeMethod);
+    const kb = firstPaymentForLoan(10000, safeBankRate, safeYears, safeMethod);
+    const maxFundPmt = safeFundQuota * kf;
+    if (grossPmtCap <= maxFundPmt) {
+      maxLoanWan = kf > 0 ? grossPmtCap / kf : safeFundQuota;
+    } else {
+      maxLoanWan = safeFundQuota + (kb > 0 ? (grossPmtCap - maxFundPmt) / kb : 2000);
+    }
   }
 
-  if (!feasible(10)) return 0;
-  let lo = 10;
-  let hi = 2000;
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    if (feasible(mid)) lo = mid;
-    else hi = mid;
-  }
-  return Math.floor(lo / 5) * 5;
+  const maxPriceByDown = availForDown / MIN_DOWN_RATIO;
+  const maxPriceByIncome = availForDown + maxLoanWan;
+  const rawMax = Math.min(2000, maxPriceByDown, maxPriceByIncome);
+  if (!Number.isFinite(rawMax) || rawMax < 10) return 0;
+  return Math.floor(rawMax / 5) * 5;
 }
 
 function buildBudgetGuide(rawInput) {
@@ -402,21 +452,18 @@ function buildViewModel(rawInput) {
           : Math.min(totalLoan, fundQuota);
     const bankLoan = totalLoan - fundLoan;
 
-    const fundRes = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, input.method);
-    const bankRes = loan(bankLoan * 10000, input.type === 'fund' ? 0 : bankRate, years, input.method);
-    const payments = bankRes.payments.map((x, i) => x.payment + fundRes.payments[i].payment);
-    const firstPmt = payments[0] || 0;
-    const lastPmt = payments[payments.length - 1] || 0;
+    const effectiveFundRate = input.type === 'bank' ? 0 : fundRate;
+    const effectiveBankRate = input.type === 'fund' ? 0 : bankRate;
+    const fundRes = loanSummary(fundLoan * 10000, effectiveFundRate, years, input.method);
+    const bankRes = loanSummary(bankLoan * 10000, effectiveBankRate, years, input.method);
+    const totalMonths = bankRes.months;
+    const firstPmt = fundRes.first + bankRes.first;
+    const lastPmt = fundRes.last + bankRes.last;
+    const monthlyDecay = fundRes.monthlyDecay + bankRes.monthlyDecay;
     const interest = fundRes.interest + bankRes.interest;
 
-    // 5-year early-exit truth (zero extra inputs!)
-    const months5y = Math.min(60, payments.length);
-    let principalPaid5y = 0;
-    for (let i = 0; i < months5y; i++) {
-      principalPaid5y +=
-        (fundRes.payments[i] ? fundRes.payments[i].principal : 0) +
-        (bankRes.payments[i] ? bankRes.payments[i].principal : 0);
-    }
+    // 5-year early-exit truth (O(1) closed-form, zero extra inputs)
+    const principalPaid5y = fundRes.principal5y + bankRes.principal5y;
     const remainingDebt5y = Math.max(0, totalLoan * 10000 - principalPaid5y);
     const fiveYearTruth =
       totalLoan <= 0
@@ -429,11 +476,9 @@ function buildViewModel(rawInput) {
     const effectiveFirstPmt = Math.max(0, firstPmt - fundOffsetYuan);
 
     const altMethod = input.method === 'annuity' ? 'principal' : 'annuity';
-    const altFund = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, altMethod);
-    const altBank = loan(bankLoan * 10000, input.type === 'fund' ? 0 : bankRate, years, altMethod);
     const altFirst =
-      (altFund.payments[0] ? altFund.payments[0].payment : 0) +
-      (altBank.payments[0] ? altBank.payments[0].payment : 0);
+      firstPaymentForLoan(fundLoan * 10000, effectiveFundRate, years, altMethod) +
+      firstPaymentForLoan(bankLoan * 10000, effectiveBankRate, years, altMethod);
 
     const remaining = (cash - down - extra) * 10000;
     const totalInc = primaryInc + spouseInc;
@@ -476,20 +521,26 @@ function buildViewModel(rawInput) {
     const rateHike = Math.max(0, Number(input.rateHike) || 0.5);
     const rateMonth = Number(input.rateMonth) === 12 ? 12 : 1;
 
-    const fHike = loan(fundLoan * 10000, input.type === 'bank' ? 0 : fundRate, years, input.method);
-    const bHike = loan(bankLoan * 10000, input.type === 'fund' ? 0 : bankRate + (input.rateOn ? rateHike : 0), years, input.method);
+    let hikeFirstPmt = firstPmt;
+    let hikeMonthlyDecay = monthlyDecay;
+    if (input.rateOn && bankLoan > 0 && input.type !== 'fund' && rateHike > 0) {
+      const bHike = loanSummary(bankLoan * 10000, bankRate + rateHike, years, input.method);
+      hikeFirstPmt = fundRes.first + bHike.first;
+      hikeMonthlyDecay = fundRes.monthlyDecay + bHike.monthlyDecay;
+    }
 
     const effectiveCareerMode =
       input.careerMode === 'spouse0' && spouseInc <= 0 ? 'primary0' : input.careerMode;
 
     function simPath(kind) {
       let c = remaining;
-      const values = [c];
+      const values = new Array(37);
+      values[0] = c;
       let breach = c < reserveYuan ? 0 : null;
       for (let m = 1; m <= 36; m++) {
         let inc = totalInc;
         let spend = mandatory + flex;
-        let pmt = payments[m - 1] || 0;
+        let pmt = m <= totalMonths ? firstPmt - (m - 1) * monthlyDecay : 0;
         let offsetYuan = fundOffsetYuan;
         let oneOff = 0;
 
@@ -505,9 +556,7 @@ function buildViewModel(rawInput) {
           offsetYuan = fundOffsetYuan * incRatio;
           if (input.eduOn && m >= eduMonth) spend += eduMonthly;
           if (input.rateOn && m >= rateMonth) {
-            pmt =
-              (fHike.payments[m - 1] ? fHike.payments[m - 1].payment : 0) +
-              (bHike.payments[m - 1] ? bHike.payments[m - 1].payment : 0);
+            pmt = m <= totalMonths ? hikeFirstPmt - (m - 1) * hikeMonthlyDecay : 0;
           }
           if (input.oneOffOn && m === oneOffMonth) oneOff = oneOffAmt * 10000;
         } else if (kind === 'SEVERE') {
@@ -515,16 +564,14 @@ function buildViewModel(rawInput) {
           offsetYuan = 0;
           spend = mandatory + (input.eduOn && m >= eduMonth ? eduMonthly : 0);
           if (input.rateOn && m >= rateMonth) {
-            pmt =
-              (fHike.payments[m - 1] ? fHike.payments[m - 1].payment : 0) +
-              (bHike.payments[m - 1] ? bHike.payments[m - 1].payment : 0);
+            pmt = m <= totalMonths ? hikeFirstPmt - (m - 1) * hikeMonthlyDecay : 0;
           }
           if (input.oneOffOn && m === oneOffMonth) oneOff = oneOffAmt * 10000;
         }
 
         const outOfPocketPmt = Math.max(0, pmt - offsetYuan);
         c += (inc - spend) * 10000 - outOfPocketPmt - oneOff;
-        values.push(c);
+        values[m] = c;
         if (breach === null && c < reserveYuan) breach = m;
       }
       return { kind, values, breach, ending: c };
@@ -670,9 +717,16 @@ function buildViewModel(rawInput) {
             ? `重算提醒：在叠加所选风险后，第 ${pStress.breach} 个月会跌破应急底线；如需做更细致的换房、多孩或多年期规划，建议点下方「带当前数据问 AI」。`
             : `当前方案通过 36 个月压力测试：如需结合卖旧买新、学区或 3–10 年长期规划，可一键复制当前数据让 AI 接着分析。`;
 
-    const allValues = rawPaths.reduce((acc, s) => acc.concat(s.values), [reserveYuan, 0]);
-    const minVal = Math.min.apply(null, allValues);
-    const maxVal = Math.max.apply(null, allValues);
+    let minVal = Math.min(reserveYuan, 0);
+    let maxVal = Math.max(reserveYuan, 0);
+    for (let sIdx = 0; sIdx < 3; sIdx++) {
+      const vals = rawPaths[sIdx].values;
+      for (let m = 0; m < vals.length; m++) {
+        const v = vals[m];
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+    }
 
     return {
       ok: true,

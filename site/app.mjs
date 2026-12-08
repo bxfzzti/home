@@ -7,7 +7,7 @@ import {
   buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-} from './ledger-core.mjs?v=20261203';
+} from './ledger-core.mjs?v=20261208';
 import {
   AppleSpring,
   VelocityTracker,
@@ -15,11 +15,29 @@ import {
   rubberband,
   attachSegmentedIndicator,
   prefersReducedMotion,
-} from './spring.mjs?v=20261203';
+} from './spring.mjs?v=20261208';
 
 const STORAGE_KEY = 'ffp_web_state_v8';
 const COMPARE_KEY = 'ffp_web_compare_v8';
-const el = (id) => document.getElementById(id);
+const _elCache = new Map();
+const el = (id) => {
+  let node = _elCache.get(id);
+  if (node === undefined) {
+    node = document.getElementById(id);
+    if (node) _elCache.set(id, node);
+  }
+  return node;
+};
+
+const _btnGroups = {};
+function getBtnGroup(selector) {
+  let list = _btnGroups[selector];
+  if (!list) {
+    list = Array.from(document.querySelectorAll(selector));
+    _btnGroups[selector] = list;
+  }
+  return list;
+}
 
 const HELP_COPY = {
   income: '默认按主/伴侣比例联动；若税后月薪不含双边公积金，可点下方「精确拆分」单独填公积金冲还贷。',
@@ -27,10 +45,20 @@ const HELP_COPY = {
 };
 
 let state = { ...DEFAULT_INPUT };
-let mode = 'stress'; // 'stress' | 'budget'
+let mode = 'budget'; // 'budget' | 'stress'
 let savedHouses = [];
 let lastVm = null;
 let lastBudget = null;
+let stressDirty = true;
+let budgetDirty = true;
+let _saveTimer = 0;
+let _savePending = false;
+let _segSyncRaf = 0;
+
+const persistentLists = {
+  verdictRows: null,
+  checkupRows: null,
+};
 
 let modeSeg = null;
 let loanTypeSeg = null;
@@ -76,12 +104,32 @@ function loadInitialState() {
   }
 }
 
-function saveState() {
+function flushSaveState() {
+  if (_saveTimer) {
+    clearTimeout(_saveTimer);
+    _saveTimer = 0;
+  }
+  if (!_savePending) return;
+  _savePending = false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage errors.
   }
+}
+
+function saveState() {
+  _savePending = true;
+  if (_saveTimer) clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(flushSaveState, 250);
+}
+
+function ensureLastVm() {
+  if (!lastVm || stressDirty) {
+    lastVm = buildViewModel(state);
+    stressDirty = false;
+  }
+  return lastVm;
 }
 
 function saveCompareList() {
@@ -547,9 +595,10 @@ function bindChartScrubbing() {
   if (!touchArea || !svg) return;
 
   let activePointerId = null;
+  let cachedSvgRect = null;
 
   const scrubFromClientX = (clientX) => {
-    const rect = svg.getBoundingClientRect();
+    const rect = cachedSvgRect || svg.getBoundingClientRect();
     if (!rect.width) return;
     const svgX = ((clientX - rect.left) / rect.width) * CHART_W;
     const ratio = clamp((svgX - CHART_PAD_L) / CHART_PLOT_W, 0, 1);
@@ -563,6 +612,7 @@ function bindChartScrubbing() {
   touchArea.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     activePointerId = e.pointerId;
+    cachedSvgRect = svg.getBoundingClientRect();
     chartState.isScrubbing = true;
     scrubBar?.classList.add('is-scrubbing');
     try {
@@ -581,6 +631,7 @@ function bindChartScrubbing() {
   const endScrub = (e) => {
     if (activePointerId !== null && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
     activePointerId = null;
+    cachedSvgRect = null;
     chartState.isScrubbing = false;
     scrubBar?.classList.remove('is-scrubbing');
     updateScrubOverlay();
@@ -835,28 +886,36 @@ function createBottomSheetController(onOpened) {
   const ctrls = new Map();
   let activeCtrl = null;
   let dragSession = null;
+  let depthActive = false;
+  let cachedScrollY = 0;
 
   function setDepth(p) {
     if (!appViewport) return;
     if (prefersReducedMotion() || p <= 0.001) {
-      appViewport.style.transform = '';
-      appViewport.style.transformOrigin = '';
-      appViewport.style.borderRadius = '';
-      appViewport.style.overflow = '';
-      appViewport.style.willChange = '';
+      if (depthActive) {
+        depthActive = false;
+        appViewport.style.transform = '';
+        appViewport.style.transformOrigin = '';
+        appViewport.style.borderRadius = '';
+        appViewport.style.overflow = '';
+        appViewport.style.willChange = '';
+      }
       return;
     }
     const scale = 1 - p * 0.048;
-    const radius = p * 18;
-    appViewport.style.willChange = 'transform, border-radius';
-    appViewport.style.transformOrigin = `50% ${Math.round(window.scrollY)}px`;
+    if (!depthActive) {
+      depthActive = true;
+      cachedScrollY = Math.round(window.scrollY);
+      appViewport.style.willChange = 'transform';
+      appViewport.style.transformOrigin = `50% ${cachedScrollY}px`;
+      appViewport.style.borderRadius = '18px';
+      appViewport.style.overflow = 'hidden';
+    }
     appViewport.style.transform = `scale(${scale.toFixed(4)})`;
-    appViewport.style.borderRadius = `${radius.toFixed(1)}px`;
-    appViewport.style.overflow = 'hidden';
   }
 
   function applyProgress(ctrl, y) {
-    const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    const h = ctrl.cachedH || 420;
     const p = clamp(1 - y / h, 0, 1);
     ctrl.el.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
     if (backdrop) backdrop.style.opacity = p.toFixed(3);
@@ -896,7 +955,8 @@ function createBottomSheetController(onOpened) {
       return;
     }
 
-    const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    const h = Math.max(260, ctrl.el.offsetHeight || ctrl.cachedH || 420);
+    ctrl.cachedH = h;
     const damping = Math.abs(velocity) > 350 ? 0.82 : 1.0;
     ctrl.spring.setTarget(h, {
       velocity,
@@ -943,6 +1003,7 @@ function createBottomSheetController(onOpened) {
 
     ctrl.el.classList.remove('is-reduced-open');
     const h = Math.max(260, ctrl.el.offsetHeight || 420);
+    ctrl.cachedH = h;
     if (ctrl.state === 'closed') {
       ctrl.spring.jump(h);
       applyProgress(ctrl, h);
@@ -991,6 +1052,7 @@ function createBottomSheetController(onOpened) {
     const beginDrag = (e, startY) => {
       ctrl.spring.stop();
       clearTimeout(ctrl.reducedTimer);
+      ctrl.cachedH = Math.max(260, sheetEl.offsetHeight || ctrl.cachedH || 420);
       ctrl.state = 'dragging';
       ctrl.el.setAttribute('aria-hidden', 'false');
       ctrl.tracker.reset(startY);
@@ -1073,7 +1135,7 @@ function createBottomSheetController(onOpened) {
         }
       }
 
-      const h = Math.max(260, sheetEl.offsetHeight || 420);
+      const h = ctrl.cachedH || Math.max(260, sheetEl.offsetHeight || 420);
       const rawY = dragSession.startY + (e.clientY - dragSession.startPointerY);
       const y = rawY < 0 ? rubberband(rawY, h, 0.55) : rawY;
       ctrl.tracker.add(y);
@@ -1128,7 +1190,13 @@ function createBottomSheetController(onOpened) {
     closeActive: () => {
       if (activeCtrl) close(activeCtrl.id, 0);
     },
-    isOpen: () => Boolean(activeCtrl && activeCtrl.state !== 'closed'),
+    isOpen: (sheetId) => {
+      if (sheetId) {
+        const c = ctrls.get(sheetId);
+        return Boolean(c && c.state !== 'closed');
+      }
+      return Boolean(activeCtrl && activeCtrl.state !== 'closed');
+    },
   };
 }
 
@@ -1238,9 +1306,10 @@ function renderBudgetMode() {
     applyBtn.textContent = '当前现金留足底线后暂不足 15% 最低首付，可先调低应急底线或提高现金';
   }
 
-  document.querySelectorAll('.bg-reserve-btn').forEach((b) => {
+  getBtnGroup('.bg-reserve-btn').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.bgReserve) === Number(state.reserve));
   });
+  budgetDirty = false;
 }
 
 function setMode(nextMode) {
@@ -1254,15 +1323,73 @@ function setMode(nextMode) {
   modeSeg?.sync(false);
   syncStickyVisibility();
   if (mode === 'budget') {
-    renderBudgetMode();
+    if (budgetDirty) renderBudgetMode();
+  } else if (stressDirty) {
+    renderStressMode();
   }
 }
 
-function render() {
+function updateVerdictRows(scenarioNotes) {
+  const container = el('scenarioVerdicts');
+  if (!container) return;
+  if (!persistentLists.verdictRows || persistentLists.verdictRows.length !== scenarioNotes.length) {
+    const rows = scenarioNotes.map((s) => {
+      const row = document.createElement('div');
+      row.className = 'verdict-row';
+      const left = document.createElement('span');
+      const dot = document.createElement('span');
+      dot.textContent = '●';
+      const labelNode = document.createTextNode('');
+      const endingEl = document.createElement('strong');
+      endingEl.className = 'text-white';
+      left.append(dot, labelNode, endingEl);
+      const right = document.createElement('span');
+      row.append(left, right);
+      return { row, dot, labelNode, endingEl, right };
+    });
+    container.replaceChildren(...rows.map((r) => r.row));
+    persistentLists.verdictRows = rows;
+  }
+  for (let i = 0; i < scenarioNotes.length; i++) {
+    const s = scenarioNotes[i];
+    const r = persistentLists.verdictRows[i];
+    r.dot.style.color = s.color;
+    r.labelNode.nodeValue = ` ${s.label} · 3年后 `;
+    r.endingEl.textContent = s.endingText;
+    r.right.className = s.breachBad ? 'is-bad' : 'is-good';
+    r.right.textContent = s.breachText;
+  }
+}
+
+function updateCheckupRows(checkup) {
+  const container = el('freedomGrid');
+  if (!container) return;
+  if (!persistentLists.checkupRows || persistentLists.checkupRows.length !== checkup.length) {
+    const rows = checkup.map(() => {
+      const row = document.createElement('div');
+      row.className = 'checkup-row';
+      const k = document.createElement('span');
+      k.className = 'small-muted';
+      const v = document.createElement('strong');
+      row.append(k, v);
+      return { row, k, v };
+    });
+    container.replaceChildren(...rows.map((r) => r.row));
+    persistentLists.checkupRows = rows;
+  }
+  for (let i = 0; i < checkup.length; i++) {
+    const item = checkup[i];
+    const r = persistentLists.checkupRows[i];
+    r.k.textContent = item.label;
+    r.v.className = levelClass(item.level);
+    r.v.textContent = item.level;
+  }
+}
+
+function renderStressMode() {
   const vm = buildViewModel(state);
   lastVm = vm;
-
-  renderBudgetMode();
+  stressDirty = false;
 
   if (!vm.ok) {
     el('errorBanner').hidden = false;
@@ -1321,7 +1448,15 @@ function render() {
   el('barI').style.width = `${display.interestPct}%`;
   el('fiveYearTruth').textContent = display.fiveYearTruth;
   el('downPctText').textContent = `首付 ${display.downPct}%`;
-  el('loanSync').innerHTML = `贷款 <strong class="text-white">${Math.max(0, Number(input.price) - Number(input.down))} 万</strong>`;
+  const loanSyncEl = el('loanSync');
+  let loanStrong = loanSyncEl._strong;
+  if (!loanStrong) {
+    loanStrong = loanSyncEl.querySelector('strong');
+    loanSyncEl._strong = loanStrong;
+  }
+  const loanWanVal = `${Math.max(0, Number(input.price) - Number(input.down))} 万`;
+  if (loanStrong) loanStrong.textContent = loanWanVal;
+  else loanSyncEl.textContent = `贷款 ${loanWanVal}`;
   el('loanPlanSummaryText').textContent = display.loanPlanSummary;
 
   // Sheet live summaries
@@ -1338,19 +1473,26 @@ function render() {
   el('fundRateBox').classList.toggle('is-dim', input.type === 'bank');
   el('fundQuotaRow').hidden = input.type !== 'mixed';
 
-  document.querySelectorAll('.price-preset-btn').forEach((b) => {
+  getBtnGroup('.price-preset-btn').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.pricePreset) === Number(input.price));
   });
-  document.querySelectorAll('.ratio-btn').forEach((b) => {
+  getBtnGroup('.ratio-btn').forEach((b) => {
     b.classList.toggle('active', Math.abs(display.downPct - Math.round(Number(b.dataset.ratio) * 100)) <= 1);
   });
-  document.querySelectorAll('.type-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === input.type));
-  document.querySelectorAll('.method-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === input.method));
-  loanTypeSeg?.sync(false);
-  repayMethodSeg?.sync(false);
+  getBtnGroup('.type-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === input.type));
+  getBtnGroup('.method-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === input.method));
+
+  if (sheetController?.isOpen('sheetLoanPlan')) {
+    if (_segSyncRaf) cancelAnimationFrame(_segSyncRaf);
+    _segSyncRaf = requestAnimationFrame(() => {
+      _segSyncRaf = 0;
+      loanTypeSeg?.sync(false);
+      repayMethodSeg?.sync(false);
+    });
+  }
 
   // Module 2
-  document.querySelectorAll('.reserve-preset-btn').forEach((b) => {
+  getBtnGroup('.reserve-preset-btn').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.reservePreset) === Number(input.reserve));
   });
 
@@ -1402,15 +1544,15 @@ function render() {
   setRiskCardOpen('rate', Boolean(input.rateOn));
 
   el('spouseZeroBtn').hidden = !display.hasSpouse;
-  document.querySelectorAll('.cmode-btn').forEach((b) => b.classList.toggle('amber-active', b.dataset.cmode === input.careerMode));
-  document.querySelectorAll('.cmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.cmonth) === Number(input.careerMonth)));
-  document.querySelectorAll('.etier-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.etier) === Number(input.eduTier)));
-  document.querySelectorAll('.ekids-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.ekids) === Number(input.eduKids)));
-  document.querySelectorAll('.emonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.emonth) === Number(input.eduMonth)));
-  document.querySelectorAll('.oamt-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.oamt) === Number(input.oneOffAmt)));
-  document.querySelectorAll('.omonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.omonth) === Number(input.oneOffMonth)));
-  document.querySelectorAll('.rhike-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rhike) === Number(input.rateHike)));
-  document.querySelectorAll('.rmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rmonth) === Number(input.rateMonth)));
+  getBtnGroup('.cmode-btn').forEach((b) => b.classList.toggle('amber-active', b.dataset.cmode === input.careerMode));
+  getBtnGroup('.cmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.cmonth) === Number(input.careerMonth)));
+  getBtnGroup('.etier-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.etier) === Number(input.eduTier)));
+  getBtnGroup('.ekids-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.ekids) === Number(input.eduKids)));
+  getBtnGroup('.emonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.emonth) === Number(input.eduMonth)));
+  getBtnGroup('.oamt-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.oamt) === Number(input.oneOffAmt)));
+  getBtnGroup('.omonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.omonth) === Number(input.oneOffMonth)));
+  getBtnGroup('.rhike-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rhike) === Number(input.rateHike)));
+  getBtnGroup('.rmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rmonth) === Number(input.rateMonth)));
 
   // Collision banner
   el('collisionBanner').hidden = !result.hasCollision;
@@ -1418,40 +1560,21 @@ function render() {
     el('collisionBanner').textContent = '⚠ ' + display.collisionText;
   }
 
-  // Persistent morphing chart & verdicts
+  // Persistent morphing chart & verdicts (zero DOM churn)
   renderChart(chart);
-  el('scenarioVerdicts').replaceChildren(
-    ...display.scenarioNotes.map((s) => {
-      const row = document.createElement('div');
-      row.className = 'verdict-row';
-      const left = document.createElement('span');
-      left.innerHTML = `<span style="color:${s.color}">●</span> ${s.label} · 3年后 <strong class="text-white">${s.endingText}</strong>`;
-      const right = document.createElement('span');
-      right.className = s.breachBad ? 'is-bad' : 'is-good';
-      right.textContent = s.breachText;
-      row.append(left, right);
-      return row;
-    })
-  );
-
-  // Checkup
-  el('freedomGrid').replaceChildren(
-    ...display.checkup.map((item) => {
-      const row = document.createElement('div');
-      row.className = 'checkup-row';
-      const k = document.createElement('span');
-      k.className = 'small-muted';
-      k.textContent = item.label;
-      const v = document.createElement('strong');
-      v.className = levelClass(item.level);
-      v.textContent = item.level;
-      row.append(k, v);
-      return row;
-    })
-  );
+  updateVerdictRows(display.scenarioNotes);
+  updateCheckupRows(display.checkup);
   el('replanNote').textContent = display.replanNote;
+}
 
-  renderCompareStrip();
+function render() {
+  if (mode === 'budget') {
+    stressDirty = true;
+    renderBudgetMode();
+  } else {
+    budgetDirty = true;
+    renderStressMode();
+  }
   saveState();
 }
 
@@ -1615,8 +1738,9 @@ function bindEvents() {
     if (!lastBudget || !lastBudget.feasible) return;
     state.price = lastBudget.safeMaxPrice;
     state.down = lastBudget.maxSafeDown;
+    stressDirty = true;
     setMode('stress');
-    render();
+    saveState();
     showToast(`已填入 ${lastBudget.safeMaxPrice} 万预算，继续压力测算`);
   });
 
@@ -1648,13 +1772,14 @@ function bindEvents() {
 
   // Save to compare
   el('saveCompareBtn').addEventListener('click', () => {
-    if (!lastVm || !lastVm.ok) return;
+    const vm = ensureLastVm();
+    if (!vm || !vm.ok) return;
     if (savedHouses.length >= 3) {
       showToast('最多暂存 3 套对比，可先在对比面板移除一套');
       sheetController.open('sheetCompare');
       return;
     }
-    const snap = buildCompareSnapshot(state, lastVm);
+    const snap = buildCompareSnapshot(state, vm);
     if (!snap) return;
     savedHouses.push(snap);
     saveCompareList();
@@ -1796,7 +1921,7 @@ function bindEvents() {
   });
 
   el('copySummaryBtn').addEventListener('click', () => {
-    copyText(buildSummaryText(state, lastVm, { platform: 'web' }), '已复制测算摘要');
+    copyText(buildSummaryText(state, ensureLastVm(), { platform: 'web' }), '已复制测算摘要');
   });
 
   el('shareLinkBtn').addEventListener('click', () => {
@@ -1806,7 +1931,7 @@ function bindEvents() {
 
   document.querySelectorAll('.copy-ai-trigger').forEach((btn) => {
     btn.addEventListener('click', () => {
-      copyText(buildAiSkillPrompt(state, lastVm, { platform: 'web' }), '已复制当前数据 + AI Skill 提示词，粘贴给 AI 即可');
+      copyText(buildAiSkillPrompt(state, ensureLastVm(), { platform: 'web' }), '已复制当前数据 + AI Skill 提示词，粘贴给 AI 即可');
     });
   });
 
@@ -1815,12 +1940,15 @@ function bindEvents() {
     render();
     showToast('已恢复默认示例数据');
   });
+
+  window.addEventListener('pagehide', flushSaveState);
+  window.addEventListener('beforeunload', flushSaveState);
 }
 
 loadInitialState();
 initRiskAnimators();
 bindEvents();
 initStickyObserver();
+renderCompareStrip();
 setMode(window.location.search ? 'stress' : 'budget');
-render();
 requestAnimationFrame(() => modeSeg?.sync(true));

@@ -1,11 +1,25 @@
 // Lightweight WWDC Fluid Interfaces physics primitives (zero external dependencies)
 
+let _reducedMotionMql = null;
+let _reducedMotionCached = false;
+
 export function prefersReducedMotion() {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  if (_reducedMotionMql === null) {
+    _reducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    _reducedMotionCached = _reducedMotionMql.matches;
+    const onChange = (e) => {
+      _reducedMotionCached = Boolean(e.matches);
+    };
+    if (typeof _reducedMotionMql.addEventListener === 'function') {
+      _reducedMotionMql.addEventListener('change', onChange);
+    } else if (typeof _reducedMotionMql.addListener === 'function') {
+      _reducedMotionMql.addListener(onChange);
+    }
+  }
+  return _reducedMotionCached;
 }
 
 /**

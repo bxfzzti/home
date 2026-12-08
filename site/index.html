@@ -7,7 +7,7 @@
   <meta name="description" content="房贷现金流计算器：免费开源的房贷与家庭现金流压力测试工具。支持反向算预算、多套房对比、算清月供与5年剩余本金、买完手里还剩多少钱、完全没收入能撑多久。">
   <title>房贷现金流计算器 · 算清月供，也算清买房后的生活</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261203">
+  <link rel="stylesheet" href="styles.css?v=20261208">
 </head>
 <body>
   <!-- iOS Modal Depth Wrapper -->
@@ -46,7 +46,7 @@
         <div id="errorBanner" class="error-banner" role="alert" hidden></div>
 
         <!-- MODE 2: REVERSE BUDGET GUIDE (3 inputs -> safe max price) -->
-        <section id="budgetSection" class="dark-card" hidden>
+        <section id="budgetSection" class="dark-card">
           <div class="row-between align-start">
             <div class="min-w-0">
               <h2 class="section-h2">反推我最高能买多少钱的房</h2>
@@ -118,7 +118,7 @@
         </section>
 
         <!-- MODE 1: MAIN PATH (HOUSE + STRESS TEST) -->
-        <div id="mainModeWrap" class="mode-stack">
+        <div id="mainModeWrap" class="mode-stack" hidden>
           <!-- MODULE 1: CLEAN MONTHLY PAYMENT -->
           <section id="mortgage" class="dark-card">
             <div id="heroMonthlyAnchor" class="card-block">
@@ -692,6 +692,6 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.mjs?v=20261203"></script>
+  <script type="module" src="app.mjs?v=20261208"></script>
 </body>
 </html>

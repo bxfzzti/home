@@ -46,6 +46,16 @@ function normalizeForm(input) {
   return { ...DEFAULT_INPUT, ...input };
 }
 
+function toRenderVm(vm) {
+  if (!vm) return null;
+  return {
+    ok: vm.ok,
+    error: vm.error,
+    display: vm.display,
+    result: vm.result ? { hasCollision: vm.result.hasCollision } : null,
+  };
+}
+
 Page({
   data: {
     mode: 'budget', // 'budget' (default Tab 1) | 'stress' (Tab 2)
@@ -60,7 +70,7 @@ Page({
     reservePresets: RESERVE_PRESETS,
     budgetReservePresets: BUDGET_RESERVE_PRESETS,
     downRatios: DOWN_RATIOS,
-    vm: buildViewModel(DEFAULT_INPUT),
+    vm: null,
     budget: buildBudgetGuide(DEFAULT_INPUT),
     savedHouses: [],
     totalIncome: DEFAULT_INPUT.income,
@@ -70,6 +80,12 @@ Page({
   },
 
   onLoad(options) {
+    this._lastVm = null;
+    this._stressDirty = true;
+    this._budgetDirty = false;
+    this._persistTimer = null;
+    this._pendingPersistForm = null;
+
     let savedHouses = [];
     try {
       const storedCompare = wx.getStorageSync(COMPARE_STORAGE_KEY);
@@ -77,66 +93,152 @@ Page({
     } catch (e) {
       // Ignore storage read errors.
     }
-    this.setData({ savedHouses });
 
     const shared = decodeShareQuery(options);
+    let initialMode = 'budget';
+    let initialForm = normalizeForm(DEFAULT_INPUT);
+    let isSharedView = false;
+
     if (shared) {
-      this.setData({ mode: 'stress' });
-      this.applyForm(shared, { persist: false, isSharedView: true });
-      return;
-    }
-    try {
-      const saved = wx.getStorageSync(DRAFT_STORAGE_KEY) || wx.getStorageSync('ffp_home_ledger_draft_v7');
-      if (saved && typeof saved === 'object') {
-        this.applyForm({ ...DEFAULT_INPUT, ...saved }, { persist: false, isSharedView: false });
-        return;
+      initialMode = 'stress';
+      initialForm = normalizeForm(shared);
+      isSharedView = true;
+    } else {
+      try {
+        const saved = wx.getStorageSync(DRAFT_STORAGE_KEY) || wx.getStorageSync('ffp_home_ledger_draft_v7');
+        if (saved && typeof saved === 'object') {
+          initialForm = normalizeForm({ ...DEFAULT_INPUT, ...saved });
+        }
+      } catch (e) {
+        // Ignore storage read errors.
       }
-    } catch (e) {
-      // Ignore storage read errors.
     }
-    this.recompute(this.data.form, false);
+
+    const patch = {
+      savedHouses,
+      mode: initialMode,
+      isSharedView,
+    };
+    this._applyRecompute(initialForm, {
+      mode: initialMode,
+      persist: false,
+      extraPatch: patch,
+      drawAfter: initialMode === 'stress',
+    });
   },
 
   onReady() {
-    this.initCanvasAndDraw();
+    if (this.data.mode === 'stress') {
+      this.initCanvasAndDraw();
+    }
   },
 
-  applyForm(inputObj, { persist = true, isSharedView = false } = {}) {
-    this.setData({ isSharedView });
-    this.recompute(normalizeForm(inputObj), persist);
+  onHide() {
+    this.flushPersist();
   },
 
-  recompute(rawForm, persist = true) {
-    const vm = buildViewModel(rawForm);
-    const budget = buildBudgetGuide(rawForm);
-    const form = vm.ok ? { ...rawForm, down: vm.input.down } : rawForm;
-    const priceNum = Number(form.price) || 0;
-    const downNum = Number(form.down) || 0;
-    const totalIncome = round2((Number(form.primaryInc) || 0) + (Number(form.spouseInc) || 0));
-    const totalExpenses = round2((Number(form.mandatory) || 0) + (Number(form.flex) || 0));
+  onUnload() {
+    this.flushPersist();
+  },
 
-    this.setData(
-      {
-        form,
-        vm,
-        budget,
-        totalIncome,
-        totalExpenses,
-        loanWan: Math.max(0, Math.round((priceNum - downNum) * 10) / 10),
-      },
-      () => {
-        if (this.data.mode === 'stress' && vm.ok) {
-          this.drawChart(vm.chart);
-        }
-      }
-    );
+  schedulePersist(form) {
+    this._pendingPersistForm = form;
+    if (this._persistTimer) clearTimeout(this._persistTimer);
+    this._persistTimer = setTimeout(() => {
+      this._persistTimer = null;
+      const toSave = this._pendingPersistForm;
+      this._pendingPersistForm = null;
+      if (!toSave) return;
+      wx.setStorage({
+        key: DRAFT_STORAGE_KEY,
+        data: toSave,
+        fail() {},
+      });
+    }, 300);
+  },
 
-    if (persist && !this.data.isSharedView) {
+  flushPersist() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    if (this._pendingPersistForm) {
+      const toSave = this._pendingPersistForm;
+      this._pendingPersistForm = null;
       try {
-        wx.setStorageSync(DRAFT_STORAGE_KEY, form);
+        wx.setStorageSync(DRAFT_STORAGE_KEY, toSave);
       } catch (e) {
         // Ignore storage quota errors.
       }
+    }
+  },
+
+  ensureFullVm() {
+    if (!this._lastVm || this._stressDirty) {
+      this._lastVm = buildViewModel(this.data.form);
+      this._stressDirty = false;
+    }
+    return this._lastVm;
+  },
+
+  applyForm(inputObj, { persist = true, isSharedView = false } = {}) {
+    this._applyRecompute(normalizeForm(inputObj), {
+      mode: this.data.mode,
+      persist,
+      extraPatch: { isSharedView },
+      drawAfter: this.data.mode === 'stress',
+    });
+  },
+
+  recompute(rawForm, persist = true) {
+    this._applyRecompute(rawForm, {
+      mode: this.data.mode,
+      persist,
+      drawAfter: this.data.mode === 'stress',
+    });
+  },
+
+  _applyRecompute(rawForm, { mode, persist = true, extraPatch = null, drawAfter = false, reinitCanvas = false } = {}) {
+    const activeMode = mode || this.data.mode;
+    let form = rawForm;
+    const patch = extraPatch ? { ...extraPatch } : {};
+
+    if (activeMode === 'budget') {
+      const budget = buildBudgetGuide(rawForm);
+      this._stressDirty = true;
+      this._budgetDirty = false;
+      patch.budget = budget;
+    } else {
+      const vm = buildViewModel(rawForm);
+      this._lastVm = vm;
+      this._stressDirty = false;
+      this._budgetDirty = true;
+      if (vm.ok) {
+        form = { ...rawForm, down: vm.input.down };
+      }
+      patch.vm = toRenderVm(vm);
+    }
+
+    const priceNum = Number(form.price) || 0;
+    const downNum = Number(form.down) || 0;
+    patch.form = form;
+    patch.totalIncome = round2((Number(form.primaryInc) || 0) + (Number(form.spouseInc) || 0));
+    patch.totalExpenses = round2((Number(form.mandatory) || 0) + (Number(form.flex) || 0));
+    patch.loanWan = Math.max(0, Math.round((priceNum - downNum) * 10) / 10);
+
+    this.setData(patch, () => {
+      if (reinitCanvas) {
+        this.initCanvasAndDraw();
+      } else if (drawAfter && this._lastVm && this._lastVm.ok) {
+        this.drawChart(this._lastVm.chart);
+      }
+    });
+
+    const isShared = extraPatch && extraPatch.isSharedView !== undefined
+      ? extraPatch.isSharedView
+      : this.data.isSharedView;
+    if (persist && !isShared) {
+      this.schedulePersist(form);
     }
   },
 
@@ -145,12 +247,26 @@ Page({
     if (nextMode === this.data.mode) return;
     if (nextMode === 'stress') {
       this._chartCanvas = null;
-    }
-    this.setData({ mode: nextMode }, () => {
-      if (nextMode === 'stress') {
-        this.initCanvasAndDraw();
+      if (this._stressDirty || !this._lastVm) {
+        this._applyRecompute(this.data.form, {
+          mode: 'stress',
+          persist: false,
+          extraPatch: { mode: 'stress' },
+          reinitCanvas: true,
+        });
+        return;
       }
-    });
+      this.setData({ mode: 'stress' }, () => {
+        this.initCanvasAndDraw();
+      });
+      return;
+    }
+    const patch = { mode: 'budget' };
+    if (this._budgetDirty) {
+      patch.budget = buildBudgetGuide(this.data.form);
+      this._budgetDirty = false;
+    }
+    this.setData(patch);
   },
 
   onToggleLoanPlan() {
@@ -237,15 +353,18 @@ Page({
       down: budget.maxSafeDown,
     };
     this._chartCanvas = null;
-    this.setData({ mode: 'stress' }, () => {
-      this.recompute(next, true);
-      this.initCanvasAndDraw();
-      wx.showToast({ title: `已填入 ${budget.safeMaxPrice} 万预算`, icon: 'none' });
+    this._applyRecompute(next, {
+      mode: 'stress',
+      persist: true,
+      extraPatch: { mode: 'stress' },
+      reinitCanvas: true,
     });
+    wx.showToast({ title: `已填入 ${budget.safeMaxPrice} 万预算`, icon: 'none' });
   },
 
   onSaveCompare() {
-    const { vm, form, savedHouses } = this.data;
+    const { form, savedHouses } = this.data;
+    const vm = this.ensureFullVm();
     if (!vm || !vm.ok) return;
     if (savedHouses.length >= 3) {
       wx.showToast({ title: '最多暂存 3 套，请先删除一套', icon: 'none' });
@@ -340,7 +459,8 @@ Page({
   },
 
   onAlignDown() {
-    const { vm, form } = this.data;
+    const { form } = this.data;
+    const vm = this.ensureFullVm();
     if (!vm || !vm.ok) return;
     if (vm.display.belowMinDown) {
       if (vm.result.safeMaxPrice > 0) {
@@ -367,6 +487,11 @@ Page({
   },
 
   onReset() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    this._pendingPersistForm = null;
     try {
       wx.removeStorageSync(DRAFT_STORAGE_KEY);
     } catch (e) {
@@ -390,7 +515,8 @@ Page({
   },
 
   onCopySummary() {
-    const { vm, form } = this.data;
+    const { form } = this.data;
+    const vm = this.ensureFullVm();
     if (!vm || !vm.ok) return;
     const text = buildSummaryText(form, vm, { platform: 'miniprogram' });
     wx.setClipboardData({
@@ -402,7 +528,8 @@ Page({
   },
 
   onCopyAiPrompt() {
-    const { vm, form } = this.data;
+    const { form } = this.data;
+    const vm = this.ensureFullVm();
     if (!vm || !vm.ok) return;
     const text = buildAiSkillPrompt(form, vm, { platform: 'miniprogram' });
     wx.setClipboardData({
@@ -414,7 +541,8 @@ Page({
   },
 
   onShareAppMessage() {
-    const { vm, form } = this.data;
+    const { form } = this.data;
+    const vm = this.ensureFullVm();
     const qs = encodeShareQuery(form);
     const title =
       vm && vm.ok
@@ -427,7 +555,8 @@ Page({
   },
 
   onShareTimeline() {
-    const { vm, form } = this.data;
+    const { form } = this.data;
+    const vm = this.ensureFullVm();
     return {
       title:
         vm && vm.ok
@@ -456,8 +585,9 @@ Page({
         const ctx = canvas.getContext('2d');
         ctx.scale(dpr, dpr);
         this._chartCanvas = { ctx, width, height };
-        if (this.data.vm && this.data.vm.ok) {
-          this.drawChart(this.data.vm.chart);
+        const vm = this.ensureFullVm();
+        if (vm && vm.ok) {
+          this.drawChart(vm.chart);
         }
       });
   },
@@ -486,20 +616,19 @@ Page({
     ctx.font = '10px sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(0,0,0,0.07)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.fillStyle = '#86868b';
     for (let j = 0; j < 4; j++) {
       const v = lo + (j * span) / 3;
       const py = y(v);
-      ctx.beginPath();
-      ctx.strokeStyle = 'rgba(0,0,0,0.07)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([]);
       ctx.moveTo(padLeft, py);
       ctx.lineTo(width - padRight, py);
-      ctx.stroke();
-
-      ctx.fillStyle = '#86868b';
       ctx.fillText((v / 10000).toFixed(0), padLeft - 5, py);
     }
+    ctx.stroke();
 
     const ry = y(reserve);
     ctx.beginPath();
