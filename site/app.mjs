@@ -1,5 +1,11 @@
 import {
+  APP_NAME,
   DEFAULT_INPUT,
+  LOAN_TYPES,
+  REPAY_METHODS,
+  PERSONA_DECK,
+  BLACK_SWAN_CARDS,
+  BUFF_CARDS,
   buildViewModel,
   buildBudgetGuide,
   buildCompareSnapshot,
@@ -7,65 +13,59 @@ import {
   buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-} from './ledger-core.mjs?v=20261212';
-import {
-  AppleSpring,
-  VelocityTracker,
-  project,
-  rubberband,
-  attachSegmentedIndicator,
-  prefersReducedMotion,
-} from './spring.mjs?v=20261212';
+  applyBlackSwanCard,
+  applyBuffCard,
+  clearAllBlackSwans,
+  drawBlindBox,
+  computeConfidenceScore,
+  estimateFundOffsetPresets,
+  formatYuan,
+} from './ledger-core.mjs?v=20261212b';
+import { AppleSpring, prefersReducedMotion } from './spring.mjs?v=20261212b';
 
-const STORAGE_KEY = 'ffp_web_state_v8';
-const COMPARE_KEY = 'ffp_web_compare_v8';
+const CUSTOM_PERSONAS_KEY = 'ffp_custom_personas_v1';
+const COMPARE_STORAGE_KEY = 'ffp_home_compare_v9';
+
+const PRICE_PRESETS = [100, 180, 250, 350, 500];
+const CASH_PRESETS = [50, 100, 150, 250];
+const EXTRA_PRESETS = [0, 15, 25, 40];
+const INCOME_PRESETS = [1.5, 2.5, 3.5, 5];
+const EXPENSE_PRESETS = [0.5, 1, 1.5, 2];
+const RESERVE_PRESETS = [10, 20, 30, 50];
+const EMOJI_CHOICES = ['🏠', '🏙️', '🚀', '🧸', '🏖️', '💎'];
+const DOWN_RATIOS = [
+  { value: 0.15, pct: 15, label: '15%' },
+  { value: 0.2, pct: 20, label: '20%' },
+  { value: 0.3, pct: 30, label: '30%' },
+  { value: 0.4, pct: 40, label: '40%' },
+];
+
+const ARENA_DIFF_KEYS = [
+  'price', 'down', 'cash', 'extra', 'reserve', 'fundOffset', 'lockReserveToDown',
+  'careerOn', 'careerMode', 'careerMonth', 'eduOn', 'eduTier', 'eduKids', 'eduMonth',
+  'oneOffOn', 'oneOffAmt', 'oneOffMonth', 'rateOn', 'rateHike', 'rateMonth',
+  'type', 'method', 'years', 'bankRate', 'fundRate', 'fund',
+  'primaryInc', 'spouseInc', 'mandatory', 'flex',
+];
+
+const TONE_PALETTE = {
+  mint: { bg: '#00E599', ink: '#141414', badgeBg: '#141414', badgeInk: '#00E599' },
+  lime: { bg: '#C8FF3E', ink: '#141414', badgeBg: '#141414', badgeInk: '#C8FF3E' },
+  yellow: { bg: '#FFD43B', ink: '#141414', badgeBg: '#141414', badgeInk: '#FFD43B' },
+  orange: { bg: '#FF9F2E', ink: '#141414', badgeBg: '#141414', badgeInk: '#FFD43B' },
+  coral: { bg: '#FF5C77', ink: '#FFFFFF', badgeBg: '#141414', badgeInk: '#FF9EBB' },
+  red: { bg: '#FF3B5C', ink: '#FFFFFF', badgeBg: '#141414', badgeInk: '#FFD43B' },
+};
+
 const _elCache = new Map();
 const el = (id) => {
-  let node = _elCache.get(id);
-  if (node === undefined) {
-    node = document.getElementById(id);
-    if (node) _elCache.set(id, node);
+  let n = _elCache.get(id);
+  if (n === undefined) {
+    n = document.getElementById(id);
+    if (n) _elCache.set(id, n);
   }
-  return node;
+  return n;
 };
-
-const _btnGroups = {};
-function getBtnGroup(selector) {
-  let list = _btnGroups[selector];
-  if (!list) {
-    list = Array.from(document.querySelectorAll(selector));
-    _btnGroups[selector] = list;
-  }
-  return list;
-}
-
-const HELP_COPY = {
-  income: '默认按主/伴侣比例联动；若税后月薪不含双边公积金，可点下方「精确拆分」单独填公积金冲还贷。',
-  expenses: '不含新房贷；请扣掉买房后不再交的房租，补上新房物业费/车位费/取暖费。',
-};
-
-let state = { ...DEFAULT_INPUT };
-let mode = 'budget'; // 'budget' | 'stress'
-let savedHouses = [];
-let lastVm = null;
-let lastBudget = null;
-let stressDirty = true;
-let budgetDirty = true;
-let _saveTimer = 0;
-let _savePending = false;
-let _segSyncRaf = 0;
-
-const persistentLists = {
-  verdictRows: null,
-  checkupRows: null,
-};
-
-let modeSeg = null;
-let loanTypeSeg = null;
-let repayMethodSeg = null;
-let sheetController = null;
-let stickyObserver = null;
-let heroAnchorInView = true;
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -75,77 +75,26 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function loadInitialState() {
-  try {
-    const rawCompare = window.localStorage.getItem(COMPARE_KEY);
-    if (rawCompare) {
-      const parsed = JSON.parse(rawCompare);
-      if (Array.isArray(parsed)) savedHouses = parsed.slice(0, 3);
-    }
-  } catch {
-    // Ignore storage read errors.
-  }
-
-  const fromUrl = decodeShareQuery(window.location.search);
-  if (fromUrl) {
-    state = { ...DEFAULT_INPUT, ...fromUrl };
-    return;
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem('ffp_web_state_v7');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        state = { ...DEFAULT_INPUT, ...parsed };
-      }
-    }
-  } catch {
-    // Ignore storage read errors.
-  }
+function normalizeForm(input) {
+  return { ...DEFAULT_INPUT, ...input };
 }
 
-function flushSaveState() {
-  if (_saveTimer) {
-    clearTimeout(_saveTimer);
-    _saveTimer = 0;
+function formsDifferForArena(base, cur) {
+  if (!base || !cur) return false;
+  for (let i = 0; i < ARENA_DIFF_KEYS.length; i++) {
+    const k = ARENA_DIFF_KEYS[i];
+    if (base[k] !== cur[k]) return true;
   }
-  if (!_savePending) return;
-  _savePending = false;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function saveState() {
-  _savePending = true;
-  if (_saveTimer) clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(flushSaveState, 250);
-}
-
-function ensureLastVm() {
-  if (!lastVm || stressDirty) {
-    lastVm = buildViewModel(state);
-    stressDirty = false;
-  }
-  return lastVm;
-}
-
-function saveCompareList() {
-  try {
-    window.localStorage.setItem(COMPARE_KEY, JSON.stringify(savedHouses));
-  } catch {
-    // Ignore storage errors.
-  }
+  return false;
 }
 
 function showToast(msg) {
   const t = el('toast');
+  if (!t) return;
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => t.classList.remove('show'), 2400);
+  showToast._timer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
 async function copyText(text, okMsg) {
@@ -163,1792 +112,1714 @@ async function copyText(text, okMsg) {
   }
 }
 
+// ================================================================
+// APP STATE
+// ================================================================
+const app = {
+  stage: 'lobby', // 'lobby' | 'setup' | 'arena'
+  form: normalizeForm(DEFAULT_INPUT),
+  activePersonaId: '',
+  activePersonaName: '我的买房人设',
+  activePersonaEmoji: '🏠',
+  activePersonaVibe: '微调以下数字，测出你的真实买房底气',
+  editingPersonaName: false,
+  budgetHelperOpen: false,
+  advancedOpen: false,
+  aiDrawerOpen: false,
+  isSharedView: false,
+  isDualEarner: true,
+  fundOffsetPresetKey: 'std',
+  customPersonas: [],
+  savedHouses: [],
+  arenaBaseline: null,
+  arenaBaselineFundKey: 'std',
+  lastVm: null,
+  lastConf: null,
+  lastBudget: null,
+  lastScore: null,
+  eventBanner: '',
+  deltaTimer: 0,
+  shakeTimer: 0,
+  scrubMonth: 36,
+  chartRect: null,
+  isScrubbing: false,
+  priceBaseRatio: 1 / 3,
+};
+
+const scoreSpring = new AppleSpring({
+  value: 0,
+  damping: 1.0,
+  response: 0.34,
+  precision: 0.4,
+  velocityPrecision: 3,
+});
+
+function loadStorage() {
+  try {
+    const rawP = localStorage.getItem(CUSTOM_PERSONAS_KEY);
+    if (rawP) {
+      const parsed = JSON.parse(rawP);
+      if (Array.isArray(parsed)) app.customPersonas = parsed;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const rawC = localStorage.getItem(COMPARE_STORAGE_KEY);
+    if (rawC) {
+      const parsed = JSON.parse(rawC);
+      if (Array.isArray(parsed)) app.savedHouses = parsed.slice(0, 3);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function saveCustomPersonas() {
+  try {
+    localStorage.setItem(CUSTOM_PERSONAS_KEY, JSON.stringify(app.customPersonas));
+  } catch {
+    // ignore
+  }
+}
+
+function saveCompareList() {
+  try {
+    localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(app.savedHouses));
+  } catch {
+    // ignore
+  }
+}
+
+function syncTrackersFromForm(form) {
+  const p = Number(form.price);
+  const d = Number(form.down);
+  if (Number.isFinite(p) && p > 0 && Number.isFinite(d) && d >= 0) {
+    app.priceBaseRatio = d / p;
+  }
+  app.isDualEarner = (Number(form.spouseInc) || 0) > 0;
+  const presets = estimateFundOffsetPresets(form);
+  const val = Number(form.fundOffset) || 0;
+  if (val <= 0) app.fundOffsetPresetKey = 'none';
+  else if (presets[1] && Math.abs(val - presets[1].val) < 0.0005) app.fundOffsetPresetKey = 'low';
+  else if (presets[2] && Math.abs(val - presets[2].val) < 0.0005) app.fundOffsetPresetKey = 'std';
+  else if (presets[3] && Math.abs(val - presets[3].val) < 0.0005) app.fundOffsetPresetKey = 'max';
+  else app.fundOffsetPresetKey = 'custom';
+}
+
+function updatePriceKeepingRatio(newPrice) {
+  const p = Math.max(10, Math.min(5000, Math.round(newPrice)));
+  app.form.price = p;
+  if (!app.form.lockReserveToDown) {
+    const ratio = Number.isFinite(app.priceBaseRatio) && app.priceBaseRatio >= 0 ? app.priceBaseRatio : 0.33;
+    app.form.down = Math.min(p, Math.max(0, Math.round((p * ratio) / 5) * 5));
+  }
+}
+
 function setTotalIncome(total) {
   const safeTotal = Math.max(0, Number(total) || 0);
-  const curPrimary = Math.max(0, Number(state.primaryInc) || 0);
-  const curSpouse = Math.max(0, Number(state.spouseInc) || 0);
-  const curSum = curPrimary + curSpouse;
-  const ratio = curSum > 0 ? curPrimary / curSum : 0.64;
-  state.primaryInc = round2(safeTotal * ratio);
-  state.spouseInc = round2(Math.max(0, safeTotal - state.primaryInc));
+  if (!app.isDualEarner) {
+    app.form.primaryInc = round2(safeTotal);
+    app.form.spouseInc = 0;
+  } else {
+    const curP = Math.max(0, Number(app.form.primaryInc) || 0);
+    const curS = Math.max(0, Number(app.form.spouseInc) || 0);
+    const sum = curP + curS;
+    const ratio = sum > 0 && curS > 0 ? curP / sum : 0.6;
+    app.form.primaryInc = round2(safeTotal * ratio);
+    app.form.spouseInc = round2(Math.max(0, safeTotal - app.form.primaryInc));
+  }
+  if (app.fundOffsetPresetKey !== 'custom') {
+    const presets = estimateFundOffsetPresets(app.form);
+    const hit = presets.find((p) => p.key === app.fundOffsetPresetKey);
+    if (hit) app.form.fundOffset = hit.val;
+  }
 }
 
 function setTotalExpenses(total) {
   const safeTotal = Math.max(0, Number(total) || 0);
-  const curMandatory = Math.max(0, Number(state.mandatory) || 0);
-  const curFlex = Math.max(0, Number(state.flex) || 0);
-  const curSum = curMandatory + curFlex;
-  const ratio = curSum > 0 ? curMandatory / curSum : 0.7;
-  state.mandatory = round2(safeTotal * ratio);
-  state.flex = round2(Math.max(0, safeTotal - state.mandatory));
+  const curM = Math.max(0, Number(app.form.mandatory) || 0);
+  const curF = Math.max(0, Number(app.form.flex) || 0);
+  const sum = curM + curF;
+  const ratio = sum > 0 ? curM / sum : 0.7;
+  app.form.mandatory = round2(safeTotal * ratio);
+  app.form.flex = round2(Math.max(0, safeTotal - app.form.mandatory));
 }
 
-function updatePrice(newPrice) {
-  const oldPrice = Number(state.price) || 300;
-  const oldDown = Number(state.down) || 0;
-  const ratio = oldPrice > 0 ? oldDown / oldPrice : 0.33;
-  const p = Math.max(10, Math.min(5000, Math.round(newPrice)));
-  state.price = p;
-  if (!state.lockReserveToDown) {
-    state.down = Math.min(p, Math.max(0, Math.round((p * ratio) / 5) * 5));
+function ensureFullVmAndConf() {
+  const vm = buildViewModel(app.form);
+  const conf = computeConfidenceScore(app.form, vm);
+  app.lastVm = vm;
+  app.lastConf = conf;
+  return { vm, conf };
+}
+
+function setStage(nextStage) {
+  app.stage = nextStage;
+  el('stageLobby').hidden = nextStage !== 'lobby';
+  el('stageSetup').hidden = nextStage !== 'setup';
+  el('stageArena').hidden = nextStage !== 'arena';
+  el('pageRoot').classList.toggle('has-bottom-bar', nextStage === 'setup');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (nextStage === 'lobby') {
+    renderLobby();
+  } else if (nextStage === 'setup') {
+    renderSetup();
+  } else {
+    app.scrubMonth = 36;
+    renderArena({ animateScore: false });
   }
 }
 
-function applyStep(field, delta) {
-  if (field === 'price') {
-    updatePrice((Number(state.price) || 0) + delta);
-  } else if (field === 'down') {
-    state.lockReserveToDown = false;
-    state.down = Math.min(Number(state.price) || 0, Math.max(0, (Number(state.down) || 0) + delta));
-  } else if (field === 'reserve') {
-    state.reserve = Math.max(0, (Number(state.reserve) || 0) + delta);
+// ================================================================
+// STAGE 1: LOBBY RENDERING
+// ================================================================
+function renderLobby() {
+  const sec = el('savedPersonasSection');
+  const list = el('savedPersonasList');
+  if (app.customPersonas.length > 0) {
+    sec.hidden = false;
+    el('savedPersonasTitle').textContent = `⭐ 我的人设存档（${app.customPersonas.length}）`;
+    list.replaceChildren(
+      ...app.customPersonas.map((item, idx) => {
+        const card = document.createElement('div');
+        card.className = 'saved-persona-card';
+        card.innerHTML = `
+          <div class="saved-score-box tone-${item.tierTone || 'yellow'}">
+            <span class="saved-score-num">${item.score}</span>
+            <span class="saved-score-unit">分</span>
+          </div>
+          <div class="saved-info">
+            <div class="row-between align-center gap-8">
+              <span class="saved-name">${escapeHtml(item.emoji || '🏠')} ${escapeHtml(item.name || '我的人设')}</span>
+              <button type="button" class="saved-del" aria-label="删除存档">✕</button>
+            </div>
+            <span class="saved-mbti">${escapeHtml(item.mbtiCode || '')} ${escapeHtml(item.mbtiTitle || '')} · ${escapeHtml(item.tierTitle || '')}</span>
+            <span class="saved-sub">${escapeHtml(item.sub || '')}</span>
+          </div>
+          <button type="button" class="saved-go-btn">看底气</button>
+        `;
+        card.querySelector('.saved-del').addEventListener('click', (e) => {
+          e.stopPropagation();
+          app.customPersonas.splice(idx, 1);
+          saveCustomPersonas();
+          renderLobby();
+          showToast('已删除人设存档');
+        });
+        card.querySelector('.saved-go-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openSavedPersona(idx, 'arena');
+        });
+        card.addEventListener('click', () => openSavedPersona(idx, 'setup'));
+        return card;
+      })
+    );
+  } else {
+    sec.hidden = true;
   }
-  render();
+
+  const grid = el('lobbyGrid');
+  if (!grid._built) {
+    grid._built = true;
+    const cards = PERSONA_DECK.map((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `role-card accent-${p.accent || 'yellow'}`;
+      btn.innerHTML = `
+        <div class="row-between align-center">
+          <span class="role-emoji">${p.emoji}</span>
+          <span class="role-enter">选TA →</span>
+        </div>
+        <div class="role-name">${escapeHtml(p.name)}</div>
+        <div class="role-vibe">${escapeHtml(p.vibe)}</div>
+        <div class="role-tags">${(p.tags || []).map((t) => `<span class="role-tag">${escapeHtml(t)}</span>`).join('')}</div>
+      `;
+      btn.addEventListener('click', () => pickPresetPersona(p));
+      return btn;
+    });
+
+    const createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'role-card is-create';
+    createBtn.innerHTML = `
+      <div class="row-between align-center">
+        <span class="role-emoji">➕</span>
+        <span class="role-enter is-lime">自定义</span>
+      </div>
+      <div class="role-name is-white">新建我的人设</div>
+      <div class="role-vibe is-light">上面都不像我？自己填家底、起个名，存成专属档案随时重测</div>
+      <div class="role-tags">
+        <span class="role-tag is-lime-tag">支持多套存档</span>
+        <span class="role-tag is-lime-tag">本地隐私</span>
+      </div>
+    `;
+    createBtn.addEventListener('click', createCustomPersona);
+    cards.push(createBtn);
+    grid.replaceChildren(...cards);
+  }
 }
 
-// ---------- Number Transitions (Critically Damped AppleSpring) ----------
-const numberSprings = {
-  heroMonthly: {
-    initialized: false,
-    exactText: '8,327',
-    spring: new AppleSpring({
-      damping: 1.0,
-      response: 0.34,
-      precision: 0.8,
-      velocityPrecision: 4,
-    }),
-  },
-  budgetMaxPrice: {
-    initialized: false,
-    exactText: '300',
-    spring: new AppleSpring({
-      damping: 1.0,
-      response: 0.32,
-      precision: 0.4,
-      velocityPrecision: 3,
-    }),
-  },
-};
+function pickPresetPersona(p) {
+  app.isSharedView = false;
+  app.activePersonaId = p.id;
+  app.activePersonaName = p.name;
+  app.activePersonaEmoji = p.emoji;
+  app.activePersonaVibe = p.vibe;
+  app.editingPersonaName = false;
+  app.form = normalizeForm(p.patch || p.input || {});
+  syncTrackersFromForm(app.form);
+  setStage('setup');
+}
 
-function updateAnimatedNumber(key, nodeId, numericTarget, exactText) {
-  const node = el(nodeId);
-  if (!node) return;
-  const entry = numberSprings[key];
-  entry.exactText = exactText;
+function createCustomPersona() {
+  app.isSharedView = false;
+  app.activePersonaId = `custom_${Date.now()}`;
+  app.activePersonaName = '我的买房方案';
+  app.activePersonaEmoji = '🏠';
+  app.activePersonaVibe = '填入你的真实家底，随时存成专属档案';
+  app.editingPersonaName = true;
+  app.form = normalizeForm({
+    ...DEFAULT_INPUT,
+    careerOn: false,
+    eduOn: false,
+    oneOffOn: false,
+    rateOn: false,
+  });
+  syncTrackersFromForm(app.form);
+  setStage('setup');
+}
 
-  const immediate = !entry.initialized || prefersReducedMotion() || !Number.isFinite(numericTarget);
-  entry.initialized = true;
+function openSavedPersona(idx, targetStage) {
+  const item = app.customPersonas[idx];
+  if (!item) return;
+  app.isSharedView = false;
+  app.activePersonaId = item.id;
+  app.activePersonaName = item.name;
+  app.activePersonaEmoji = item.emoji || '🏠';
+  app.activePersonaVibe = item.vibe || '我的专属买房档案';
+  app.editingPersonaName = false;
+  app.form = normalizeForm(item.input);
+  syncTrackersFromForm(app.form);
+  if (targetStage === 'arena') {
+    enterArenaFromCurrent();
+  } else {
+    setStage('setup');
+  }
+}
 
-  if (immediate) {
-    entry.spring.jump(numericTarget);
-    node.textContent = exactText;
+function saveCurrentAsPersona() {
+  const { vm, conf } = ensureFullVmAndConf();
+  if (!vm.ok || !conf.ok) {
+    showToast(vm.error || '请先修正输入后再存档案');
     return;
   }
+  const name = (app.activePersonaName || '我的买房方案').trim() || '我的买房方案';
+  const totalInc = round2((Number(app.form.primaryInc) || 0) + (Number(app.form.spouseInc) || 0));
+  const record = {
+    id: app.activePersonaId && app.activePersonaId.startsWith('custom_')
+      ? app.activePersonaId
+      : `custom_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    name,
+    emoji: app.activePersonaEmoji || '🏠',
+    vibe: app.activePersonaVibe || '',
+    score: conf.score,
+    tierTone: conf.tier.tone,
+    tierTitle: conf.tier.title,
+    mbtiCode: conf.mbtiCode,
+    mbtiTitle: conf.mbtiTitle,
+    sub: `${app.form.price}万 · 首付${app.form.down}万 · 月薪${totalInc}万`,
+    input: { ...app.form },
+    updatedAt: Date.now(),
+  };
+  app.activePersonaId = record.id;
+  const existIdx = app.customPersonas.findIndex((p) => p.id === record.id);
+  if (existIdx >= 0) app.customPersonas[existIdx] = record;
+  else app.customPersonas.unshift(record);
+  app.customPersonas = app.customPersonas.slice(0, 8);
+  saveCustomPersonas();
+  showToast(`已保存档案「${name}」(${conf.score}分)`);
+}
 
-  if (Math.abs(entry.spring.target - numericTarget) < 0.5 && !entry.spring.running) {
-    node.textContent = exactText;
-    return;
+// ================================================================
+// STAGE 2: SETUP RENDERING
+// ================================================================
+function initStaticSetupChips() {
+  el('emojiRow').replaceChildren(
+    ...EMOJI_CHOICES.map((em) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emoji-chip';
+      btn.dataset.emoji = em;
+      btn.textContent = em;
+      btn.addEventListener('click', () => {
+        app.activePersonaEmoji = em;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('pricePresetWrap').replaceChildren(
+    ...PRICE_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = `${val}万`;
+      btn.addEventListener('click', () => {
+        updatePriceKeepingRatio(val);
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('downRatioWrap').replaceChildren(
+    ...DOWN_RATIOS.map((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.pct = String(item.pct);
+      btn.textContent = `首付${item.label}`;
+      btn.addEventListener('click', () => {
+        const p = Number(app.form.price) || 300;
+        app.form.lockReserveToDown = false;
+        app.form.down = Math.round(p * item.value);
+        app.priceBaseRatio = item.value;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('cashPresetWrap').replaceChildren(
+    ...CASH_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = `${val}万`;
+      btn.addEventListener('click', () => {
+        app.form.cash = val;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('extraPresetWrap').replaceChildren(
+    ...EXTRA_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = val === 0 ? '精装0万' : `${val}万`;
+      btn.addEventListener('click', () => {
+        app.form.extra = val;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('incomePresetWrap').replaceChildren(
+    ...INCOME_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = `${val}万`;
+      btn.addEventListener('click', () => {
+        setTotalIncome(val);
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('expensePresetWrap').replaceChildren(
+    ...EXPENSE_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = `${val}万`;
+      btn.addEventListener('click', () => {
+        setTotalExpenses(val);
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  el('reservePresetWrap').replaceChildren(
+    ...RESERVE_PRESETS.map((val) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pop-chip';
+      btn.dataset.val = String(val);
+      btn.textContent = `${val}万`;
+      btn.addEventListener('click', () => {
+        app.form.reserve = val;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  const loanOpts = [];
+  LOAN_TYPES.forEach((lt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pop-chip';
+    btn.dataset.field = 'type';
+    btn.dataset.val = lt.value;
+    btn.textContent = lt.label;
+    btn.addEventListener('click', () => {
+      app.form.type = lt.value;
+      renderSetup();
+    });
+    loanOpts.push(btn);
+  });
+  REPAY_METHODS.forEach((rm) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pop-chip';
+    btn.dataset.field = 'method';
+    btn.dataset.val = rm.value;
+    btn.textContent = rm.label;
+    btn.addEventListener('click', () => {
+      app.form.method = rm.value;
+      renderSetup();
+    });
+    loanOpts.push(btn);
+  });
+  el('loanOptionsWrap').replaceChildren(...loanOpts);
+}
+
+function setInputIfUnfocused(id, val) {
+  const node = el(id);
+  if (!node || document.activeElement === node) return;
+  const s = val === '' || val === null || val === undefined ? '' : String(val);
+  if (node.value !== s) node.value = s;
+}
+
+function renderSetup() {
+  const vm = buildViewModel(app.form);
+  const budget = buildBudgetGuide(app.form);
+  app.lastVm = vm;
+  app.lastBudget = budget;
+
+  if (vm.ok && app.form.lockReserveToDown) {
+    app.form.down = vm.input.down;
   }
 
-  entry.spring.setTarget(numericTarget, {
+  const errEl = el('setupErrorBanner');
+  if (!vm.ok) {
+    errEl.hidden = false;
+    errEl.textContent = `⚠️ ${vm.error}`;
+  } else {
+    errEl.hidden = true;
+  }
+
+  el('setupPersonaEmoji').textContent = app.activePersonaEmoji || '🏠';
+  el('setupPersonaName').textContent = app.activePersonaName || '我的买房人设';
+  el('setupPersonaVibe').textContent = app.activePersonaVibe || '';
+  el('btnToggleEditName').textContent = app.editingPersonaName ? '完成' : '改名';
+  el('nameEditor').hidden = !app.editingPersonaName;
+  setInputIfUnfocused('inPersonaName', app.activePersonaName);
+  el('emojiRow').querySelectorAll('.emoji-chip').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.emoji === app.activePersonaEmoji);
+  });
+
+  // Reverse budget inline helper
+  el('btnToggleBudgetHelper').textContent = app.budgetHelperOpen ? '收起反推' : '✨ 帮我反推能买多贵';
+  el('budgetInline').hidden = !app.budgetHelperOpen;
+  const totalInc = round2((Number(app.form.primaryInc) || 0) + (Number(app.form.spouseInc) || 0));
+  const totalExp = round2((Number(app.form.mandatory) || 0) + (Number(app.form.flex) || 0));
+  if (app.budgetHelperOpen) {
+    el('budgetInlineLbl').textContent = `按你当前现金 ${app.form.cash === '' ? '--' : app.form.cash}万 + 月薪 ${totalInc}万 + 底线 ${app.form.reserve === '' ? '--' : app.form.reserve}万：`;
+    el('budgetInlineFeasible').hidden = !budget.feasible;
+    el('budgetInlineInfeasible').hidden = budget.feasible;
+    if (budget.feasible) {
+      el('budgetInlineNum').textContent = `安全上限约 ${budget.safeMaxPrice} 万`;
+      el('budgetInlineSub').textContent = `首付 ${budget.downRangeText} · 实掏月供≤${budget.monthlyCapText}元`;
+    }
+  }
+
+  const priceNum = Number(app.form.price) || 0;
+  const downNum = Number(app.form.down) || 0;
+  const loanWan = Math.max(0, Math.round((priceNum - downNum) * 10) / 10);
+  const downPct = priceNum > 0 ? Math.round((downNum / priceNum) * 100) : 0;
+  const minDownWan = priceNum > 0 ? Math.ceil(priceNum * 0.15) : 0;
+
+  el('loanWanHint').textContent = `预计贷款 ${loanWan} 万`;
+  el('downPctHint').textContent = `占总价 ${downPct}%`;
+
+  const belowMin = priceNum > 0 && downNum < minDownWan;
+  el('downBelowMinHint').hidden = !belowMin;
+  if (belowMin) {
+    el('downBelowMinHint').textContent = `⚠️ 当前首付低于 15% 最低门槛（至少 ${minDownWan} 万），底气分将被封顶`;
+  }
+
+  setInputIfUnfocused('inPrice', app.form.price);
+  setInputIfUnfocused('inDown', app.form.down);
+  setInputIfUnfocused('inCash', app.form.cash);
+  setInputIfUnfocused('inExtra', app.form.extra);
+  setInputIfUnfocused('inTotalIncome', totalInc);
+  setInputIfUnfocused('inFundOffsetYuan', Math.round((Number(app.form.fundOffset) || 0) * 10000));
+  setInputIfUnfocused('inTotalExpenses', totalExp);
+  setInputIfUnfocused('inReserve', app.form.reserve);
+  setInputIfUnfocused('inYears', app.form.years);
+  setInputIfUnfocused('inBankRate', app.form.bankRate);
+  setInputIfUnfocused('inFundRate', app.form.fundRate);
+  setInputIfUnfocused('inFund', app.form.fund);
+  setInputIfUnfocused('inPrimaryInc', app.form.primaryInc);
+  setInputIfUnfocused('inSpouseInc', app.form.spouseInc);
+  setInputIfUnfocused('inMandatory', app.form.mandatory);
+  setInputIfUnfocused('inFlex', app.form.flex);
+
+  // Sync chip active states
+  el('pricePresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Number(b.dataset.val) === Number(app.form.price));
+  });
+  el('downRatioWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Math.abs(downPct - Number(b.dataset.pct)) <= 1);
+  });
+  el('cashPresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Number(b.dataset.val) === Number(app.form.cash));
+  });
+  el('extraPresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Number(b.dataset.val) === Number(app.form.extra));
+  });
+  el('incomePresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Math.abs(Number(b.dataset.val) - totalInc) < 0.01);
+  });
+  el('expensePresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Math.abs(Number(b.dataset.val) - totalExp) < 0.01);
+  });
+  el('reservePresetWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    b.classList.toggle('is-active', Number(b.dataset.val) === Number(app.form.reserve));
+  });
+
+  el('btnEarnerSingle').classList.toggle('on', !app.isDualEarner);
+  el('btnEarnerDual').classList.toggle('on', app.isDualEarner);
+
+  // Dynamic fund offset presets
+  const fPresets = estimateFundOffsetPresets(app.form);
+  el('fundOffsetGrid').replaceChildren(
+    ...fPresets.map((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `fund-chip ${app.fundOffsetPresetKey === item.key ? 'is-active' : ''}`;
+      btn.innerHTML = `<span class="fund-chip-lbl">${escapeHtml(item.label)}</span><span class="fund-chip-sub">${escapeHtml(item.sub)}</span>`;
+      btn.addEventListener('click', () => {
+        app.fundOffsetPresetKey = item.key;
+        app.form.fundOffset = item.val;
+        renderSetup();
+      });
+      return btn;
+    })
+  );
+
+  // Lock reserve toggle
+  const lockBtn = el('btnLockReserve');
+  lockBtn.className = `mini-pop-btn nowrap ${app.form.lockReserveToDown ? 'is-lime' : 'is-cream'}`;
+  lockBtn.textContent = app.form.lockReserveToDown ? '🔒 护底线' : '护底线';
+
+  // Advanced drawer
+  el('advSummaryText').textContent = vm.ok ? vm.display.loanPlanSummary : '组合贷 · 30年';
+  el('advToggleBadge').textContent = app.advancedOpen ? '收起' : '展开';
+  el('btnToggleAdvanced').setAttribute('aria-expanded', String(app.advancedOpen));
+  el('advancedDrawer').hidden = !app.advancedOpen;
+
+  el('bankRateBox').classList.toggle('is-dim', app.form.type === 'fund');
+  el('inBankRate').disabled = app.form.type === 'fund';
+  el('fundRateBox').classList.toggle('is-dim', app.form.type === 'bank');
+  el('inFundRate').disabled = app.form.type === 'bank';
+  el('fundQuotaBox').hidden = app.form.type !== 'mixed';
+
+  el('loanOptionsWrap').querySelectorAll('.pop-chip').forEach((b) => {
+    const f = b.dataset.field;
+    b.classList.toggle('is-active', app.form[f] === b.dataset.val);
+  });
+
+  el('launchBtnTxt').textContent = `🔥 测算【${app.activePersonaName || '我的方案'}】的底气 →`;
+}
+
+function enterArenaFromCurrent() {
+  const { vm, conf } = ensureFullVmAndConf();
+  if (!vm.ok || !conf.ok) {
+    showToast(vm.error || '请先检查红色提示项');
+    return;
+  }
+  app.arenaBaseline = { ...app.form };
+  app.arenaBaselineFundKey = app.fundOffsetPresetKey;
+  app.eventBanner = '';
+  app.lastScore = conf.score;
+  setStage('arena');
+}
+
+// ================================================================
+// STAGE 3: ARENA RENDERING
+// ================================================================
+function setHeroScoreDisplay(targetScore, animate) {
+  const giant = el('heroScoreGiant');
+  const hud = el('hudScoreNum');
+  if (!animate || prefersReducedMotion()) {
+    scoreSpring.jump(targetScore);
+    giant.textContent = String(targetScore);
+    hud.textContent = String(targetScore);
+    return;
+  }
+  scoreSpring.setTarget(targetScore, {
     damping: 1.0,
     response: 0.34,
-    onUpdate: (val) => {
-      node.textContent = Math.max(0, Math.round(val)).toLocaleString('zh-CN');
+    onUpdate: (v) => {
+      const n = Math.max(0, Math.min(100, Math.round(v)));
+      giant.textContent = String(n);
+      hud.textContent = String(n);
     },
     onComplete: () => {
-      node.textContent = entry.exactText;
+      giant.textContent = String(targetScore);
+      hud.textContent = String(targetScore);
     },
   });
 }
 
-// ---------- Scroll-Aware Sticky Strip ----------
-function syncStickyVisibility() {
-  const strip = el('stickyStrip');
-  if (!strip) return;
-  const shouldShow = mode === 'stress' && !heroAnchorInView;
-  strip.classList.toggle('is-visible', shouldShow);
-  strip.setAttribute('aria-hidden', String(!shouldShow));
-}
-
-function initStickyObserver() {
-  const anchor = el('heroMonthlyAnchor');
-  if (!anchor || typeof IntersectionObserver === 'undefined') return;
-  stickyObserver = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      heroAnchorInView = entry.isIntersecting || entry.boundingClientRect.top > 54;
-      syncStickyVisibility();
-    },
-    { rootMargin: '-54px 0px 0px 0px', threshold: 0 }
-  );
-  stickyObserver.observe(anchor);
-}
-
-// ---------- Persistent Smooth-Morphing & Scrubbable 36-Month Cashflow Chart ----------
-const CHART_W = 460;
-const CHART_H = 170;
-const CHART_PAD_L = 40;
-const CHART_PAD_R = 14;
-const CHART_PAD_T = 14;
-const CHART_PAD_B = 26;
-const CHART_PLOT_W = CHART_W - CHART_PAD_L - CHART_PAD_R;
-const CHART_PLOT_H = CHART_H - CHART_PAD_T - CHART_PAD_B;
-
-const chartState = {
-  domReady: false,
-  svg: null,
-  gridLines: [],
-  gridLabels: [],
-  reserveLine: null,
-  reserveLabel: null,
-  curvePaths: [],
-  breachGroups: [],
-  scrubGroup: null,
-  scrubLine: null,
-  scrubDots: [],
-  activeMonth: 36,
-  isScrubbing: false,
-  currentCoords: null,
-  targetChart: null,
-  morphRaf: 0,
-};
-
-function chartX(monthIdx) {
-  return CHART_PAD_L + (monthIdx / 36) * CHART_PLOT_W;
-}
-
-function chartY(val, minVal, span) {
-  return CHART_PAD_T + CHART_PLOT_H - ((val - minVal) / span) * CHART_PLOT_H;
-}
-
-function buildPathD(ys) {
-  let d = '';
-  for (let i = 0; i < ys.length; i++) {
-    const px = chartX(i).toFixed(1);
-    const py = ys[i].toFixed(1);
-    d += i === 0 ? `M${px} ${py}` : ` L${px} ${py}`;
-  }
-  return d;
-}
-
-function initChartDom(svg) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const create = (tag, attrs = {}, text) => {
-    const node = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-    if (text !== undefined) node.textContent = text;
-    return node;
-  };
-
-  svg.replaceChildren();
-
-  const gridGroup = create('g', { class: 'chart-grid' });
-  for (let j = 0; j < 4; j++) {
-    const line = create('line', {
-      x1: CHART_PAD_L,
-      x2: CHART_W - CHART_PAD_R,
-      y1: 0,
-      y2: 0,
-      stroke: 'rgba(0,0,0,0.07)',
-    });
-    const label = create('text', {
-      x: CHART_PAD_L - 6,
-      y: 0,
-      'text-anchor': 'end',
-      fill: '#86868b',
-      'font-size': '10.5',
-    });
-    gridGroup.append(line, label);
-    chartState.gridLines.push(line);
-    chartState.gridLabels.push(label);
-  }
-  svg.appendChild(gridGroup);
-
-  chartState.reserveLine = create('line', {
-    x1: CHART_PAD_L,
-    x2: CHART_W - CHART_PAD_R,
-    y1: 0,
-    y2: 0,
-    stroke: 'rgba(29,29,31,0.52)',
-    'stroke-width': '1.2',
-    'stroke-dasharray': '5 4',
-  });
-  chartState.reserveLabel = create('text', {
-    x: CHART_W - CHART_PAD_R,
-    y: 12,
-    'text-anchor': 'end',
-    fill: '#1d1d1f',
-    'font-size': '10.5',
-    'font-weight': '600',
-  });
-  svg.append(chartState.reserveLine, chartState.reserveLabel);
-
-  const colors = ['#2997ff', '#ffba71', '#bc82f3'];
-  for (let i = 0; i < 3; i++) {
-    const p = create('path', {
-      fill: 'none',
-      stroke: colors[i],
-      'stroke-width': '2.5',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-    });
-    chartState.curvePaths.push(p);
-    svg.appendChild(p);
-  }
-
-  for (let i = 0; i < 3; i++) {
-    const g = create('g', { display: 'none' });
-    const glow = create('circle', { r: '6.5', fill: 'rgba(255,69,58,0.28)' });
-    const dot = create('circle', { r: '3.4', fill: '#ff453a', stroke: '#ffffff', 'stroke-width': '1.2' });
-    g.append(glow, dot);
-    chartState.breachGroups.push({ g, glow, dot });
-    svg.appendChild(g);
-  }
-
-  const xAxisGroup = create('g', { class: 'chart-x-labels' });
-  [0, 12, 24, 36].forEach((m) => {
-    const t = create(
-      'text',
-      {
-        x: chartX(m).toFixed(1),
-        y: CHART_H - 6,
-        'text-anchor': 'middle',
-        fill: '#7a7a7e',
-        'font-size': '10.5',
-      },
-      m === 0 ? '买后' : `${m}月`
-    );
-    xAxisGroup.appendChild(t);
-  });
-  svg.appendChild(xAxisGroup);
-
-  const scrubGroup = create('g', { class: 'chart-scrub-layer' });
-  const scrubLine = create('line', {
-    x1: chartX(36),
-    x2: chartX(36),
-    y1: CHART_PAD_T,
-    y2: CHART_PAD_T + CHART_PLOT_H,
-    stroke: 'rgba(255,255,255,0.34)',
-    'stroke-width': '1.2',
-  });
-  scrubGroup.appendChild(scrubLine);
-  chartState.scrubLine = scrubLine;
-
-  for (let i = 0; i < 3; i++) {
-    const dot = create('circle', {
-      cx: chartX(36),
-      cy: CHART_PAD_T,
-      r: '4.4',
-      fill: colors[i],
-      stroke: '#141416',
-      'stroke-width': '2',
-    });
-    scrubGroup.appendChild(dot);
-    chartState.scrubDots.push(dot);
-  }
-  chartState.scrubGroup = scrubGroup;
-  svg.appendChild(scrubGroup);
-
-  chartState.svg = svg;
-  chartState.domReady = true;
-}
-
-function formatWanExact(yuan) {
-  return `${(yuan / 10000).toFixed(1)} 万`;
-}
-
-function updateScrubOverlay(coords = chartState.currentCoords) {
-  if (!coords || !chartState.targetChart) return;
-  const m = clamp(Math.round(chartState.activeMonth), 0, 36);
-  const px = chartX(m).toFixed(1);
-
-  chartState.scrubLine.setAttribute('x1', px);
-  chartState.scrubLine.setAttribute('x2', px);
-  chartState.scrubLine.setAttribute(
-    'stroke',
-    chartState.isScrubbing ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.28)'
-  );
-
-  for (let i = 0; i < 3; i++) {
-    const dot = chartState.scrubDots[i];
-    const py = coords.ys[i][m];
-    dot.setAttribute('cx', px);
-    dot.setAttribute('cy', py.toFixed(1));
-    dot.setAttribute('r', chartState.isScrubbing ? '5.2' : '3.8');
-  }
-
-  el('scrubMonth').textContent = `买后第 ${m} 月`;
-  const paths = chartState.targetChart.paths;
-  el('scrubV0').textContent = paths[0] ? formatWanExact(paths[0].values[m]) : '--';
-  el('scrubV1').textContent = paths[1] ? formatWanExact(paths[1].values[m]) : '--';
-  el('scrubV2').textContent = paths[2] ? formatWanExact(paths[2].values[m]) : '--';
-}
-
-function applyChartCoords(coords, chart) {
-  chartState.currentCoords = coords;
-
-  for (let j = 0; j < 4; j++) {
-    const yPos = coords.gridYs[j].toFixed(1);
-    chartState.gridLines[j].setAttribute('y1', yPos);
-    chartState.gridLines[j].setAttribute('y2', yPos);
-    chartState.gridLabels[j].setAttribute('y', (coords.gridYs[j] + 3.5).toFixed(1));
-    const tickVal = chart.minVal + (j * chart.span) / 3;
-    chartState.gridLabels[j].textContent = (tickVal / 10000).toFixed(0);
-  }
-
-  const ry = coords.reserveY.toFixed(1);
-  chartState.reserveLine.setAttribute('y1', ry);
-  chartState.reserveLine.setAttribute('y2', ry);
-  chartState.reserveLabel.setAttribute('y', Math.max(12, coords.reserveY - 5).toFixed(1));
-  chartState.reserveLabel.textContent = `底线 ${chart.reserveWan}万`;
-
-  for (let i = 0; i < 3; i++) {
-    const p = chart.paths[i];
-    if (!p) continue;
-    chartState.curvePaths[i].setAttribute('stroke', p.color);
-    chartState.curvePaths[i].setAttribute('d', buildPathD(coords.ys[i]));
-
-    const bg = chartState.breachGroups[i];
-    if (p.breach !== null) {
-      const bx = chartX(p.breach).toFixed(1);
-      const by = coords.ys[i][p.breach].toFixed(1);
-      bg.g.setAttribute('display', 'inline');
-      bg.glow.setAttribute('cx', bx);
-      bg.glow.setAttribute('cy', by);
-      bg.dot.setAttribute('cx', bx);
-      bg.dot.setAttribute('cy', by);
-    } else {
-      bg.g.setAttribute('display', 'none');
-    }
-  }
-
-  updateScrubOverlay(coords);
-}
-
-function buildTargetCoords(chart) {
-  const { reserve, minVal: lo, span, paths } = chart;
-  const gridYs = [];
-  for (let j = 0; j < 4; j++) {
-    gridYs.push(chartY(lo + (j * span) / 3, lo, span));
-  }
-  return {
-    gridYs,
-    reserveY: chartY(reserve, lo, span),
-    ys: paths.map((p) => p.values.map((v) => chartY(v, lo, span))),
-  };
-}
-
-function renderChart(chart) {
-  const svg = el('stressSvg');
-  if (!svg || !chart) return;
-  if (!chartState.domReady) initChartDom(svg);
-
-  chartState.targetChart = chart;
-  const targetCoords = buildTargetCoords(chart);
-
-  if (chartState.morphRaf) {
-    cancelAnimationFrame(chartState.morphRaf);
-    chartState.morphRaf = 0;
-  }
-
-  if (!chartState.currentCoords || prefersReducedMotion()) {
-    applyChartCoords(targetCoords, chart);
+function showDeltaPill(diff) {
+  const pill = el('heroDeltaPill');
+  clearTimeout(app.deltaTimer);
+  if (!diff) {
+    pill.hidden = true;
     return;
   }
-
-  const fromCoords = {
-    gridYs: [...chartState.currentCoords.gridYs],
-    reserveY: chartState.currentCoords.reserveY,
-    ys: chartState.currentCoords.ys.map((arr) => [...arr]),
-  };
-
-  const duration = 220;
-  const start = performance.now();
-
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    const ease = 1 - Math.pow(1 - t, 3);
-    const interp = {
-      gridYs: fromCoords.gridYs.map((a, j) => a + (targetCoords.gridYs[j] - a) * ease),
-      reserveY: fromCoords.reserveY + (targetCoords.reserveY - fromCoords.reserveY) * ease,
-      ys: fromCoords.ys.map((arr, idx) =>
-        arr.map((a, m) => a + (targetCoords.ys[idx][m] - a) * ease)
-      ),
-    };
-    applyChartCoords(interp, chart);
-    if (t < 1) {
-      chartState.morphRaf = requestAnimationFrame(step);
-    } else {
-      chartState.morphRaf = 0;
-      applyChartCoords(targetCoords, chart);
-    }
-  };
-  chartState.morphRaf = requestAnimationFrame(step);
+  pill.hidden = false;
+  pill.className = `delta-pill ${diff > 0 ? 'is-up' : 'is-down'}`;
+  pill.textContent = diff > 0 ? `+${diff} 分` : `${diff} 分`;
+  // retrigger animation
+  pill.style.animation = 'none';
+  void pill.offsetWidth;
+  pill.style.animation = '';
+  app.deltaTimer = setTimeout(() => {
+    pill.hidden = true;
+  }, 2400);
 }
 
-function bindChartScrubbing() {
-  const touchArea = el('chartTouchArea');
-  const svg = el('stressSvg');
-  const scrubBar = el('chartScrubBar');
-  if (!touchArea || !svg) return;
-
-  let activePointerId = null;
-  let cachedSvgRect = null;
-
-  const scrubFromClientX = (clientX) => {
-    const rect = cachedSvgRect || svg.getBoundingClientRect();
-    if (!rect.width) return;
-    const svgX = ((clientX - rect.left) / rect.width) * CHART_W;
-    const ratio = clamp((svgX - CHART_PAD_L) / CHART_PLOT_W, 0, 1);
-    const nextMonth = Math.round(ratio * 36);
-    if (nextMonth !== chartState.activeMonth || !chartState.isScrubbing) {
-      chartState.activeMonth = nextMonth;
-      updateScrubOverlay();
-    }
-  };
-
-  touchArea.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    activePointerId = e.pointerId;
-    cachedSvgRect = svg.getBoundingClientRect();
-    chartState.isScrubbing = true;
-    scrubBar?.classList.add('is-scrubbing');
-    try {
-      touchArea.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore capture edge cases.
-    }
-    scrubFromClientX(e.clientX);
-  });
-
-  touchArea.addEventListener('pointermove', (e) => {
-    if (activePointerId !== e.pointerId) return;
-    scrubFromClientX(e.clientX);
-  });
-
-  const endScrub = (e) => {
-    if (activePointerId !== null && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
-    activePointerId = null;
-    cachedSvgRect = null;
-    chartState.isScrubbing = false;
-    scrubBar?.classList.remove('is-scrubbing');
-    updateScrubOverlay();
-  };
-
-  touchArea.addEventListener('pointerup', endScrub);
-  touchArea.addEventListener('pointercancel', endScrub);
-  touchArea.addEventListener('lostpointercapture', endScrub);
+function triggerHeroShake() {
+  if (prefersReducedMotion()) return;
+  const card = el('heroCard');
+  clearTimeout(app.shakeTimer);
+  card.classList.remove('is-shake');
+  void card.offsetWidth;
+  card.classList.add('is-shake');
+  app.shakeTimer = setTimeout(() => card.classList.remove('is-shake'), 400);
 }
 
-// ---------- Spring-Animated Risk Cards ----------
-const riskAnimators = {};
+function decorateBuffCards(activeBuffs, form) {
+  const activeSet = new Set(activeBuffs || []);
+  const curFund = Number(form.fundOffset) || 0;
+  const presets = estimateFundOffsetPresets(form);
+  const stdVal = presets[2] ? presets[2].val : 0;
+  const maxVal = presets[3] ? presets[3].val : 0;
 
-function initRiskAnimators() {
-  const defs = [
-    ['career', 'careerBodyWrap', 'careerBody'],
-    ['edu', 'eduBodyWrap', 'eduBody'],
-    ['oneOff', 'oneOffBodyWrap', 'oneOffBody'],
-    ['rate', 'rateBodyWrap', 'rateBody'],
-  ];
-  defs.forEach(([key, wrapId, bodyId]) => {
-    const wrap = el(wrapId);
-    const body = el(bodyId);
-    if (!wrap || !body) return;
-    riskAnimators[key] = {
-      wrap,
-      body,
-      initialized: false,
-      isOpen: false,
-      spring: new AppleSpring({
-        damping: 1.0,
-        response: 0.34,
-        precision: 0.5,
-        velocityPrecision: 3,
-      }),
-    };
-  });
-}
-
-function setRiskCardOpen(key, nextOpen) {
-  const anim = riskAnimators[key];
-  if (!anim) return;
-  const { wrap, body, spring } = anim;
-  const head = document.querySelector(`[data-toggle="${key}"]`);
-  if (head) head.setAttribute('aria-expanded', String(nextOpen));
-  wrap.setAttribute('aria-hidden', String(!nextOpen));
-
-  if (!anim.initialized) {
-    anim.initialized = true;
-    anim.isOpen = nextOpen;
-    if (nextOpen) {
-      wrap.style.height = 'auto';
-      wrap.style.opacity = '1';
-      spring.jump(body.scrollHeight || 96);
-    } else {
-      wrap.style.height = '0px';
-      wrap.style.opacity = '0';
-      spring.jump(0);
-    }
-    return;
-  }
-
-  if (anim.isOpen === nextOpen) return;
-  anim.isOpen = nextOpen;
-
-  if (prefersReducedMotion()) {
-    spring.stop();
-    wrap.style.transition = 'opacity 180ms ease';
-    if (nextOpen) {
-      wrap.style.height = 'auto';
-      wrap.style.opacity = '1';
-    } else {
-      wrap.style.height = '0px';
-      wrap.style.opacity = '0';
-    }
-    return;
-  }
-
-  wrap.style.transition = '';
-  const measured = Math.max(1, body.scrollHeight);
-
-  if (nextOpen) {
-    const startH = wrap.offsetHeight || 0;
-    if (!spring.running) spring.jump(startH);
-    spring.setTarget(measured, {
-      damping: 1.0,
-      response: 0.34,
-      onUpdate: (h) => {
-        const clamped = Math.max(0, h);
-        wrap.style.height = `${clamped.toFixed(1)}px`;
-        wrap.style.opacity = Math.min(1, clamped / measured).toFixed(3);
-      },
-      onComplete: () => {
-        if (anim.isOpen) {
-          wrap.style.height = 'auto';
-          wrap.style.opacity = '1';
-        }
-      },
-    });
-  } else {
-    const startH = wrap.offsetHeight || measured;
-    const denom = Math.max(startH, measured, 1);
-    if (!spring.running) spring.jump(startH);
-    spring.setTarget(0, {
-      damping: 1.0,
-      response: 0.32,
-      onUpdate: (h) => {
-        const clamped = Math.max(0, h);
-        wrap.style.height = `${clamped.toFixed(1)}px`;
-        wrap.style.opacity = Math.min(1, clamped / denom).toFixed(3);
-      },
-      onComplete: () => {
-        if (!anim.isOpen) {
-          wrap.style.height = '0px';
-          wrap.style.opacity = '0';
-        }
-      },
-    });
-  }
-}
-
-// ---------- Origin-Anchored Help Popover ----------
-function createPopoverController() {
-  const pop = el('helpPopover');
-  const textEl = el('helpPopoverText');
-  let activeTrigger = null;
-  let isOpen = false;
-  const spring = new AppleSpring({
-    damping: 1.0,
-    response: 0.25,
-    precision: 0.01,
-    velocityPrecision: 0.05,
-  });
-
-  function close() {
-    if (!isOpen && !pop.classList.contains('is-open')) return;
-    isOpen = false;
-    if (activeTrigger) {
-      activeTrigger.setAttribute('aria-expanded', 'false');
-      activeTrigger = null;
-    }
-    pop.classList.remove('is-open');
-    pop.setAttribute('aria-hidden', 'true');
-
-    if (prefersReducedMotion()) {
-      spring.stop();
-      pop.style.opacity = '0';
-      pop.style.transform = '';
-      return;
-    }
-
-    spring.setTarget(0, {
-      damping: 1.0,
-      response: 0.2,
-      onUpdate: (p) => {
-        const s = 0.84 + 0.16 * p;
-        pop.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
-        pop.style.transform = `scale(${s.toFixed(3)})`;
-      },
-    });
-  }
-
-  function open(btn) {
-    const key = btn.dataset.help;
-    const copy = HELP_COPY[key];
-    if (!copy) return;
-
-    if (isOpen && activeTrigger === btn) {
-      close();
-      return;
-    }
-
-    if (activeTrigger && activeTrigger !== btn) {
-      activeTrigger.setAttribute('aria-expanded', 'false');
-    }
-
-    activeTrigger = btn;
-    btn.setAttribute('aria-expanded', 'true');
-    textEl.textContent = copy;
-
-    // Position relative to trigger center inside viewport
-    pop.style.visibility = 'hidden';
-    pop.classList.add('is-open');
-    pop.setAttribute('aria-hidden', 'false');
-    pop.style.transform = 'scale(1)';
-
-    const btnRect = btn.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const margin = 12;
-
-    const btnCenterX = btnRect.left + btnRect.width / 2;
-    const left = clamp(btnCenterX - popRect.width / 2, margin, Math.max(margin, vw - popRect.width - margin));
-    const fitsBelow = btnRect.bottom + 8 + popRect.height <= vh - margin;
-    const top = fitsBelow
-      ? btnRect.bottom + 8
-      : Math.max(margin, btnRect.top - popRect.height - 8);
-
-    const originX = clamp(btnCenterX - left, 14, Math.max(14, popRect.width - 14));
-    const originY = fitsBelow ? 0 : popRect.height;
-
-    pop.style.left = `${left.toFixed(1)}px`;
-    pop.style.top = `${top.toFixed(1)}px`;
-    pop.style.transformOrigin = `${originX.toFixed(1)}px ${originY.toFixed(1)}px`;
-    pop.style.visibility = 'visible';
-
-    isOpen = true;
-    if (prefersReducedMotion()) {
-      spring.jump(1);
-      pop.style.transform = '';
-      pop.style.opacity = '1';
-      return;
-    }
-
-    spring.jump(0);
-    pop.style.opacity = '0';
-    pop.style.transform = 'scale(0.84)';
-    spring.setTarget(1, {
-      damping: 1.0,
-      response: 0.25,
-      onUpdate: (p) => {
-        const s = 0.84 + 0.16 * p;
-        pop.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
-        pop.style.transform = `scale(${s.toFixed(3)})`;
-      },
-    });
-  }
-
-  document.addEventListener('pointerdown', (e) => {
-    if (!isOpen) return;
-    if (pop.contains(e.target) || e.target.closest('.help-dot')) return;
-    close();
-  });
-
-  window.addEventListener('resize', () => {
-    if (isOpen) close();
-  }, { passive: true });
-
-  window.addEventListener('scroll', () => {
-    if (isOpen) close();
-  }, { passive: true });
-
-  return { open, close, isOpen: () => isOpen };
-}
-
-// ---------- Interruptible Draggable Apple Bottom Sheets ----------
-function createBottomSheetController(onOpened) {
-  const backdrop = el('sheetBackdrop');
-  const appViewport = el('appViewport');
-  const sheetIds = ['sheetLoanPlan', 'sheetSplit', 'sheetCompare'];
-  const ctrls = new Map();
-  let activeCtrl = null;
-  let dragSession = null;
-  let depthActive = false;
-  let cachedScrollY = 0;
-
-  function setDepth(p) {
-    if (!appViewport) return;
-    if (prefersReducedMotion() || p <= 0.001) {
-      if (depthActive) {
-        depthActive = false;
-        appViewport.style.transform = '';
-        appViewport.style.transformOrigin = '';
-        appViewport.style.borderRadius = '';
-        appViewport.style.overflow = '';
-        appViewport.style.willChange = '';
-      }
-      return;
-    }
-    const scale = 1 - p * 0.048;
-    if (!depthActive) {
-      depthActive = true;
-      cachedScrollY = Math.round(window.scrollY);
-      appViewport.style.willChange = 'transform';
-      appViewport.style.transformOrigin = `50% ${cachedScrollY}px`;
-      appViewport.style.borderRadius = '18px';
-      appViewport.style.overflow = 'hidden';
-    }
-    appViewport.style.transform = `scale(${scale.toFixed(4)})`;
-  }
-
-  function applyProgress(ctrl, y) {
-    const h = ctrl.cachedH || 420;
-    const p = clamp(1 - y / h, 0, 1);
-    ctrl.el.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
-    if (backdrop) backdrop.style.opacity = p.toFixed(3);
-    setDepth(p);
-  }
-
-  function finalizeClose(ctrl) {
-    ctrl.state = 'closed';
-    ctrl.el.classList.remove('is-mounted', 'is-reduced-open');
-    ctrl.el.style.transform = '';
-    if (activeCtrl === ctrl) {
-      activeCtrl = null;
-      if (backdrop) {
-        backdrop.classList.remove('is-active');
-        backdrop.style.opacity = '0';
-      }
-      setDepth(0);
-    }
-  }
-
-  function close(targetIdOrEl, velocity = 0) {
-    const ctrl = typeof targetIdOrEl === 'string' ? ctrls.get(targetIdOrEl) : [...ctrls.values()].find((c) => c.el === targetIdOrEl);
-    if (!ctrl || ctrl.state === 'closed') return;
-
-    ctrl.state = 'closing';
-    ctrl.el.setAttribute('aria-hidden', 'true');
-    clearTimeout(ctrl.reducedTimer);
-
-    if (prefersReducedMotion()) {
-      ctrl.spring.stop();
-      ctrl.el.classList.remove('is-reduced-open');
-      if (backdrop) backdrop.style.opacity = '0';
-      setDepth(0);
-      ctrl.reducedTimer = setTimeout(() => {
-        if (ctrl.state === 'closing') finalizeClose(ctrl);
-      }, 190);
-      return;
-    }
-
-    const h = Math.max(260, ctrl.el.offsetHeight || ctrl.cachedH || 420);
-    ctrl.cachedH = h;
-    const damping = Math.abs(velocity) > 350 ? 0.82 : 1.0;
-    ctrl.spring.setTarget(h, {
-      velocity,
-      damping,
-      response: 0.34,
-      onUpdate: (y) => applyProgress(ctrl, y),
-      onComplete: () => {
-        if (ctrl.state === 'closing') finalizeClose(ctrl);
-      },
-    });
-  }
-
-  function open(sheetId) {
-    const ctrl = ctrls.get(sheetId);
-    if (!ctrl) return;
-
-    if (activeCtrl && activeCtrl !== ctrl) {
-      activeCtrl.spring.stop();
-      clearTimeout(activeCtrl.reducedTimer);
-      activeCtrl.el.setAttribute('aria-hidden', 'true');
-      finalizeClose(activeCtrl);
-    }
-
-    clearTimeout(ctrl.reducedTimer);
-    activeCtrl = ctrl;
-    ctrl.el.classList.add('is-mounted');
-    ctrl.el.setAttribute('aria-hidden', 'false');
-    if (backdrop) backdrop.classList.add('is-active');
-
-    if (prefersReducedMotion()) {
-      ctrl.spring.jump(0);
-      ctrl.el.style.transform = '';
-      setDepth(0);
-      ctrl.state = 'open';
-      requestAnimationFrame(() => {
-        if (activeCtrl === ctrl && ctrl.state === 'open') {
-          ctrl.el.classList.add('is-reduced-open');
-          if (backdrop) backdrop.style.opacity = '1';
-        }
-      });
-      if (onOpened) onOpened(sheetId);
-      return;
-    }
-
-    ctrl.el.classList.remove('is-reduced-open');
-    const h = Math.max(260, ctrl.el.offsetHeight || 420);
-    ctrl.cachedH = h;
-    if (ctrl.state === 'closed') {
-      ctrl.spring.jump(h);
-      applyProgress(ctrl, h);
-    }
-    ctrl.state = 'opening';
-    ctrl.spring.setTarget(0, {
-      damping: 1.0,
-      response: 0.34,
-      onUpdate: (y) => applyProgress(ctrl, y),
-      onComplete: () => {
-        if (ctrl.state === 'opening') {
-          ctrl.state = 'open';
-          applyProgress(ctrl, 0);
-        }
-      },
-    });
-
-    if (onOpened) onOpened(sheetId);
-  }
-
-  sheetIds.forEach((id) => {
-    const sheetEl = el(id);
-    if (!sheetEl) return;
-    const ctrl = {
-      id,
-      el: sheetEl,
-      state: 'closed',
-      reducedTimer: 0,
-      tracker: new VelocityTracker(90),
-      spring: new AppleSpring({
-        damping: 1.0,
-        response: 0.34,
-        precision: 0.4,
-        velocityPrecision: 2,
-      }),
-    };
-    ctrls.set(id, ctrl);
-
-    const sheetBody = sheetEl.querySelector('.sheet-body');
-
-    // Close button handlers inside sheet
-    sheetEl.querySelectorAll('[data-sheet-close]').forEach((btn) => {
-      btn.addEventListener('click', () => close(id, 0));
-    });
-
-    const beginDrag = (e, startY) => {
-      ctrl.spring.stop();
-      clearTimeout(ctrl.reducedTimer);
-      ctrl.cachedH = Math.max(260, sheetEl.offsetHeight || ctrl.cachedH || 420);
-      ctrl.state = 'dragging';
-      ctrl.el.setAttribute('aria-hidden', 'false');
-      ctrl.tracker.reset(startY);
-      dragSession = {
-        ctrl,
-        pointerId: e.pointerId,
-        startPointerY: e.clientY,
-        startY,
-        pending: false,
-      };
-      try {
-        sheetEl.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture edge cases.
-      }
-    };
-
-    // Use capture phase so grabbing a closing sheet anywhere interrupts immediately
-    sheetEl.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (prefersReducedMotion()) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        if (e.target.closest('[data-sheet-close]')) return;
-        if (e.target.closest('input, textarea, select')) return;
-
-        // If closing or opening mid-flight: grab anywhere stops motion and tracks 1:1
-        if (ctrl.state === 'closing' || ctrl.state === 'opening') {
-          e.preventDefault();
-          beginDrag(e, ctrl.spring.value);
-          return;
-        }
-
-        if (ctrl.state !== 'open') return;
-
-        // Grab handle / header area: immediate 1:1 drag
-        if (e.target.closest('[data-sheet-drag]')) {
-          if (e.target.closest('button')) return;
-          beginDrag(e, ctrl.spring.value);
-          return;
-        }
-
-        // Top-of-scroll pull-to-dismiss inside .sheet-body
-        if (sheetBody && sheetBody.contains(e.target) && sheetBody.scrollTop <= 0 && !e.target.closest('button')) {
-          dragSession = {
-            ctrl,
-            pointerId: e.pointerId,
-            startPointerY: e.clientY,
-            startY: ctrl.spring.value,
-            pending: true,
-          };
-        }
-      },
-      { capture: true }
-    );
-
-    sheetEl.addEventListener('pointermove', (e) => {
-      if (!dragSession || dragSession.ctrl !== ctrl || dragSession.pointerId !== e.pointerId) return;
-
-      if (dragSession.pending) {
-        const dy = e.clientY - dragSession.startPointerY;
-        if (dy < -6) {
-          dragSession = null;
-          return;
-        }
-        if (dy > 6 && (!sheetBody || sheetBody.scrollTop <= 0)) {
-          dragSession.pending = false;
-          ctrl.spring.stop();
-          ctrl.state = 'dragging';
-          dragSession.startPointerY = e.clientY;
-          dragSession.startY = ctrl.spring.value;
-          ctrl.tracker.reset(dragSession.startY);
-          try {
-            sheetEl.setPointerCapture(e.pointerId);
-          } catch {
-            // Ignore capture edge cases.
-          }
-        } else {
-          return;
-        }
-      }
-
-      const h = ctrl.cachedH || Math.max(260, sheetEl.offsetHeight || 420);
-      const rawY = dragSession.startY + (e.clientY - dragSession.startPointerY);
-      const y = rawY < 0 ? rubberband(rawY, h, 0.55) : rawY;
-      ctrl.tracker.add(y);
-      ctrl.spring.value = y;
-      applyProgress(ctrl, y);
-    });
-
-    const finishDrag = (e) => {
-      if (!dragSession || dragSession.ctrl !== ctrl || dragSession.pointerId !== e.pointerId) return;
-      const wasPending = dragSession.pending;
-      dragSession = null;
-      if (wasPending || ctrl.state !== 'dragging') return;
-
-      const h = Math.max(260, sheetEl.offsetHeight || 420);
-      const vy = ctrl.tracker.getVelocity();
-      const currentY = ctrl.spring.value;
-      const projectedY = currentY + project(vy, 0.992);
-      const shouldDismiss = projectedY > h * 0.42 || (currentY > h * 0.55 && vy >= -120);
-
-      if (shouldDismiss) {
-        close(id, vy);
+  return BUFF_CARDS.map((card) => {
+    if (card.id === 'fund_shield') {
+      const totalLoan = Math.max(0, (Number(form.price) || 0) - (Number(form.down) || 0));
+      let tag = '按月薪抵月供';
+      let pill = '+开启';
+      let active = false;
+      if (totalLoan <= 0) {
+        tag = '全款无房贷';
+        pill = '无需开';
+      } else if (maxVal <= 0) {
+        tag = '需先填月薪';
+        pill = '+开启';
+      } else if (curFund < stdVal - 0.0005) {
+        tag = `月冲 ${formatYuan(stdVal * 10000)}元`;
+        pill = '+开启';
+      } else if (curFund < maxVal - 0.0005) {
+        tag = `${formatYuan(curFund * 10000)}→${formatYuan(maxVal * 10000)}元`;
+        pill = '升高缴';
       } else {
-        ctrl.state = 'opening';
-        ctrl.spring.setTarget(0, {
-          velocity: vy,
-          damping: Math.abs(vy) > 350 ? 0.82 : 1.0,
-          response: 0.34,
-          onUpdate: (y) => applyProgress(ctrl, y),
-          onComplete: () => {
-            if (ctrl.state === 'opening') {
-              ctrl.state = 'open';
-              applyProgress(ctrl, 0);
-            }
-          },
-        });
+        tag = `月冲 ${formatYuan(curFund * 10000)}元`;
+        pill = '已拉满';
+        active = true;
       }
-    };
-
-    sheetEl.addEventListener('pointerup', finishDrag);
-    sheetEl.addEventListener('pointercancel', finishDrag);
+      return { ...card, tag, pill, active };
+    }
+    const isOn = activeSet.has(card.id);
+    return { ...card, pill: isOn ? '已生效' : '+回血', active: isOn };
   });
+}
 
-  if (backdrop) {
-    backdrop.addEventListener('click', () => {
-      if (activeCtrl) close(activeCtrl.id, 0);
+function renderArena({ animateScore = true, banner = null, shake = false } = {}) {
+  const prevScore = app.lastScore;
+  const { vm, conf } = ensureFullVmAndConf();
+  if (!vm.ok || !conf.ok) {
+    showToast(vm.error || '数据异常');
+    return;
+  }
+
+  if (app.form.lockReserveToDown) {
+    app.form.down = vm.input.down;
+  }
+
+  const diff = prevScore !== null ? conf.score - prevScore : 0;
+  app.lastScore = conf.score;
+
+  if (banner !== null) app.eventBanner = banner;
+  if (animateScore) showDeltaPill(diff);
+  else el('heroDeltaPill').hidden = true;
+  if (shake) triggerHeroShake();
+
+  const tone = conf.tier.tone || 'yellow';
+  el('hudScorePill').className = `hud-score-pill tone-${tone}`;
+  el('hudMbti').textContent = conf.mbtiCode;
+  el('sharedBanner').hidden = !app.isSharedView;
+
+  const heroCard = el('heroCard');
+  heroCard.className = `pop-card hero-card tone-${tone}${heroCard.classList.contains('is-shake') ? ' is-shake' : ''}`;
+
+  const totalInc = round2((Number(app.form.primaryInc) || 0) + (Number(app.form.spouseInc) || 0));
+  el('heroPersonaPill').textContent = `${app.activePersonaEmoji || '🏠'} ${app.activePersonaName || '买房人设'}`;
+  el('heroPlanPill').textContent = `${app.form.price}万 · 首付${app.form.down}万 · 月薪${totalInc}万`;
+  el('heroMbtiCode').textContent = conf.mbtiCode;
+  el('heroMbtiName').textContent = conf.mbtiTitle;
+  el('heroGradeSticker').textContent = `${conf.tier.emoji} ${conf.tier.badge}`;
+  el('heroTierTitle').textContent = conf.tier.title;
+  setHeroScoreDisplay(conf.score, animateScore);
+
+  // 10-block RPG HP bar
+  const hpBar = el('hpBar');
+  if (!hpBar._blocks) {
+    hpBar._blocks = Array.from({ length: 10 }, () => {
+      const b = document.createElement('div');
+      b.className = 'hp-block';
+      return b;
     });
+    hpBar.replaceChildren(...hpBar._blocks);
+  }
+  for (let i = 0; i < 10; i++) {
+    hpBar._blocks[i].classList.toggle('filled', Boolean(conf.hpBlocks[i] && conf.hpBlocks[i].filled));
   }
 
-  return {
-    open,
-    close,
-    closeActive: () => {
-      if (activeCtrl) close(activeCtrl.id, 0);
-    },
-    isOpen: (sheetId) => {
-      if (sheetId) {
-        const c = ctrls.get(sheetId);
-        return Boolean(c && c.state !== 'closed');
-      }
-      return Boolean(activeCtrl && activeCtrl.state !== 'closed');
-    },
-  };
-}
+  el('heroMbtiTag').textContent = conf.mbtiTag;
+  el('heroSafeMaxTag').textContent = `安全上限 ≈ ${vm.result.safeMaxPrice}万`;
 
-// ---------- UI Rendering ----------
-function stateClass(s) {
-  if (s === 'good') return 'is-good';
-  if (s === 'warn') return 'is-warn';
-  if (s === 'bad') return 'is-bad';
-  return '';
-}
+  el('roastShockCnt').textContent = conf.activeDebuffCount > 0 ? `已叠 ${conf.activeDebuffCount} 项黑天鹅` : '当前顺风局';
+  el('roastBody').textContent = conf.roast;
+  el('roastRx').textContent = `💡 ${conf.prescription}`;
 
-function levelClass(lvl) {
-  if (lvl === '充裕') return 'is-good';
-  if (lvl === '一般') return 'is-warn';
-  if (lvl === '未开启') return 'small-muted';
-  return 'is-bad';
-}
+  // 3 KPI tiles
+  const isPrincipal = app.form.method === 'principal';
+  el('kpiPmtLbl').textContent = vm.display.hasFundOffset
+    ? (isPrincipal ? '首月实掏' : '实掏月供')
+    : (isPrincipal ? '首月还款' : '每月还款');
+  el('kpiPmtVal').textContent = `¥${vm.display.hasFundOffset ? vm.display.effectiveMonthlyText : vm.display.monthlyText}`;
+  el('kpiPmtSub').textContent = vm.display.hasFundOffset
+    ? `总${vm.display.monthlyText}−公${vm.display.fundOffsetText}`
+    : isPrincipal
+      ? '等额本金 · 逐月降'
+      : `${app.form.years}年等额本息`;
 
-function renderCompareStrip() {
-  const openBtn = el('openCompareBtn');
-  const saveBtn = el('saveCompareBtn');
-  const grid = el('compareGrid');
-  const emptyHint = el('compareEmptyHint');
+  el('kpiRemainVal').textContent = vm.display.remainingText;
+  el('kpiRemainVal').className = `hero-kpi-val st-${vm.display.remainingState}`;
+  el('kpiRemainSub').textContent = `底线 ${app.form.reserve}万`;
 
-  if (saveBtn) saveBtn.textContent = `+ 暂存对比 (${savedHouses.length}/3)`;
-  if (openBtn) {
-    openBtn.hidden = savedHouses.length === 0;
-    openBtn.textContent = `对比 (${savedHouses.length})`;
-  }
-  if (emptyHint) emptyHint.hidden = savedHouses.length > 0;
-  if (!grid) return;
+  el('kpiRunwayVal').textContent = vm.display.runwayText;
+  el('kpiRunwayVal').className = `hero-kpi-val st-${vm.display.runwayState}`;
 
-  grid.replaceChildren(
-    ...savedHouses.map((item, idx) => {
-      const card = document.createElement('div');
-      card.className = 'compare-item pressable';
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
+  const modified = formsDifferForArena(app.arenaBaseline, app.form);
+  el('btnHeroReset').hidden = !modified;
+  el('btnBuffReset').hidden = !modified;
 
-      const riskCls = item.risk === 'high' ? 'is-bad' : item.risk === 'warn' ? 'is-warn' : 'is-good';
-      card.innerHTML = `
-        <div class="compare-item-head">
-          <span class="compare-item-title">方案 ${idx + 1} · ${item.label}</span>
-          <button type="button" class="compare-del-btn" data-del-idx="${idx}" aria-label="删除方案">×</button>
+  // Ticker
+  el('eventTicker').hidden = !app.eventBanner;
+  if (app.eventBanner) el('eventTickerText').textContent = app.eventBanner;
+
+  // Black Swan Grid
+  el('btnClearSwans').hidden = conf.activeDebuffCount === 0;
+  const activeDebuffSet = new Set(conf.activeDebuffs || []);
+  el('blackSwanGrid').replaceChildren(
+    ...BLACK_SWAN_CARDS.map((card) => {
+      const isOn = activeDebuffSet.has(card.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `swan-card ${isOn ? 'is-on' : ''}`;
+      btn.innerHTML = `
+        <div class="row-between align-center">
+          <span class="card-emoji">${card.emoji}</span>
+          <span class="card-state-badge ${isOn ? 'on' : ''}">${isOn ? '暴击中' : '砸一下'}</span>
         </div>
-        <div class="compare-kv"><span>总价/首付</span><strong>${item.priceDownText}</strong></div>
-        <div class="compare-kv"><span>月供/实掏</span><strong>${item.monthlyText}</strong></div>
-        <div class="compare-kv"><span>买后余钱</span><strong>${item.remainingText}</strong></div>
-        <div class="compare-kv"><span>断收可撑</span><strong>${item.runwayText}</strong></div>
-        <div class="compare-kv"><span>综合判定</span><strong class="${riskCls}">${item.riskText}</strong></div>
+        <div class="card-name">${escapeHtml(card.title)}</div>
+        <div class="card-tag">${escapeHtml(card.tag)}</div>
+        <div class="card-desc">${escapeHtml(card.desc)}</div>
       `;
+      btn.addEventListener('click', () => handleTapBlackSwan(card.id));
+      return btn;
+    })
+  );
 
-      const selectOrDelete = (e) => {
-        if (e.target && e.target.closest('.compare-del-btn')) {
-          e.stopPropagation();
-          savedHouses.splice(idx, 1);
-          saveCompareList();
-          renderCompareStrip();
-          showToast('已移除该对比方案');
-          return;
-        }
+  el('collisionAlert').hidden = !vm.result.hasCollision;
+  if (vm.result.hasCollision) {
+    el('collisionAlert').textContent = `🚨 ${vm.display.collisionText}`;
+  }
+
+  // Buff Grid
+  const decoratedBuffs = decorateBuffCards(conf.activeBuffs, app.form);
+  el('buffGrid').replaceChildren(
+    ...decoratedBuffs.map((card) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `buff-card ${card.active ? 'is-on' : ''}`;
+      btn.innerHTML = `
+        <div class="row-between align-center">
+          <span class="card-emoji">${card.emoji}</span>
+          <span class="buff-pill ${card.active ? 'on' : ''}">${escapeHtml(card.pill)}</span>
+        </div>
+        <div class="card-name">${escapeHtml(card.title)}</div>
+        <div class="buff-tag">${escapeHtml(card.tag)}</div>
+        <div class="card-desc">${escapeHtml(card.desc)}</div>
+      `;
+      btn.addEventListener('click', () => handleTapBuff(card.id));
+      return btn;
+    })
+  );
+
+  el('alignPopBar').hidden = !vm.display.showAlignDown;
+  if (vm.display.showAlignDown) {
+    el('alignPopMsg').textContent = `⚠️ ${vm.display.alignDownMsg}`;
+    el('btnAlignDown').textContent = vm.display.alignDownBtn;
+  }
+
+  // 4-Dimension Meters
+  el('meterList').replaceChildren(
+    ...conf.meters.map((m) => {
+      const item = document.createElement('div');
+      item.className = 'meter-item';
+      item.innerHTML = `
+        <div class="row-between align-center">
+          <span class="meter-name">${escapeHtml(m.label)}</span>
+          <span class="meter-score">${m.val}/${m.max} · ${escapeHtml(m.hint)}</span>
+        </div>
+        <div class="meter-track">
+          ${m.pct > 0 ? `<div class="meter-fill tone-${m.tone} ${m.pct >= 100 ? 'is-full' : ''}" style="width:${m.pct}%"></div>` : ''}
+        </div>
+      `;
+      return item;
+    })
+  );
+
+  const capBox = el('capReasonBox');
+  capBox.hidden = !conf.capReason;
+  if (conf.capReason) {
+    capBox.textContent = `⚠️ 底线封顶：${conf.capReason}（四维原分 ${conf.rawScore} → 实得 ${conf.score}）`;
+  }
+
+  // 36-month chart & verdicts
+  drawCashChart(vm.chart, conf.activeDebuffCount);
+  updateScrubBar(vm.chart);
+
+  el('verdictList').replaceChildren(
+    ...vm.display.scenarioNotes.map((s, idx) => {
+      const row = document.createElement('div');
+      row.className = 'verdict-row';
+      row.innerHTML = `
+        <div class="verdict-left">
+          <span class="v-dot dot-${idx}">●</span>
+          <span>${escapeHtml(s.label)} · 3年后 ${escapeHtml(s.endingText)}</span>
+        </div>
+        <span class="v-status ${s.breachBad ? 'bad' : 'good'}">${escapeHtml(s.breachText)}</span>
+      `;
+      return row;
+    })
+  );
+  el('fiveYearBox').textContent = `📌 ${vm.display.fiveYearTruth}`;
+
+  // PK Arena
+  renderPkList();
+
+  // AI Drawer
+  el('aiInlineDrawer').hidden = !app.aiDrawerOpen;
+  setInputIfUnfocused('inCurrentRent', app.form.currentRent);
+  setInputIfUnfocused('inAnnualBonus', app.form.annualBonus);
+}
+
+function renderPkList() {
+  const empty = el('pkEmpty');
+  const list = el('pkList');
+  const clearBtn = el('btnClearCompare');
+  clearBtn.hidden = app.savedHouses.length === 0;
+  empty.hidden = app.savedHouses.length > 0;
+  list.hidden = app.savedHouses.length === 0;
+  if (app.savedHouses.length === 0) return;
+
+  list.replaceChildren(
+    ...app.savedHouses.map((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'pk-item';
+      row.innerHTML = `
+        <div class="pk-score-box tone-${item.tierTone || 'yellow'}">
+          <span class="pk-score-num">${item.score !== undefined ? item.score : '--'}</span>
+          <span class="pk-score-unit">分</span>
+        </div>
+        <div class="pk-info">
+          <div class="row-between align-center gap-8">
+            <span class="pk-title">${escapeHtml(item.label)}</span>
+            <button type="button" class="pk-del" aria-label="移除方案">✕</button>
+          </div>
+          <span class="pk-mbti">${escapeHtml(item.mbtiCode || '')} ${escapeHtml(item.mbtiTitle || '')} · ${escapeHtml(item.tierTitle || item.riskText || '')}</span>
+          <span class="pk-nums">月供 ${escapeHtml(item.monthlyText)} · 剩 ${escapeHtml(item.remainingText)} · 撑 ${escapeHtml(item.runwayText)}</span>
+        </div>
+      `;
+      row.querySelector('.pk-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        app.savedHouses.splice(idx, 1);
+        saveCompareList();
+        renderPkList();
+        showToast('已移除对比方案');
+      });
+      row.addEventListener('click', () => {
         const restored = decodeShareQuery(item.query);
         if (restored) {
-          state = { ...DEFAULT_INPUT, ...restored };
-          render();
-          sheetController?.close('sheetCompare');
-          showToast(`已切回：${item.label}`);
-        }
-      };
-
-      card.addEventListener('click', selectOrDelete);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          selectOrDelete(e);
+          app.form = normalizeForm(restored);
+          syncTrackersFromForm(app.form);
+          renderArena({ animateScore: true, banner: `已切回对比方案：${item.label}` });
         }
       });
-      return card;
+      return row;
     })
   );
 }
 
-function renderBudgetMode() {
-  const guide = buildBudgetGuide(state);
-  lastBudget = guide;
+// ================================================================
+// ARENA GAMEPLAY HANDLERS
+// ================================================================
+function handleTapBlackSwan(cardId) {
+  const meta = BLACK_SWAN_CARDS.find((c) => c.id === cardId);
+  const prevActive = app.lastConf && app.lastConf.activeDebuffs ? app.lastConf.activeDebuffs : [];
+  const { nextInput, turnedOn } = applyBlackSwanCard(app.form, cardId);
 
-  const setVal = (id, val) => {
-    const node = el(id);
-    if (node && document.activeElement !== node) node.value = String(val);
-  };
-  setVal('bgCash', state.cash);
-  setVal('bgExtra', state.extra);
-  setVal('bgIncome', round2((Number(state.primaryInc) || 0) + (Number(state.spouseInc) || 0)));
-  setVal('bgExpenses', round2((Number(state.mandatory) || 0) + (Number(state.flex) || 0)));
+  const isCareerDowngrade = cardId === 'paycut' && turnedOn && prevActive.includes('layoff');
+  const isEduDowngrade = cardId === 'baby' && turnedOn && prevActive.includes('twokids');
+  const isDowngrade = isCareerDowngrade || isEduDowngrade;
 
-  const targetBudget = guide.safeMaxPrice > 0 ? guide.safeMaxPrice : 0;
-  updateAnimatedNumber('budgetMaxPrice', 'budgetMaxPrice', targetBudget, String(targetBudget));
-  el('budgetDownRange').textContent = guide.downRangeText;
-  el('budgetMonthlyCap').textContent = `${guide.monthlyCapText} 元 / 月`;
+  const curVm = app.lastVm || buildViewModel(app.form);
+  const curTotalLoan = curVm && curVm.ok && curVm.result ? curVm.result.total : Math.max(0, (Number(app.form.price) || 0) - (Number(app.form.down) || 0)) * 10000;
+  const curBankLoan = curVm && curVm.ok && curVm.result ? curVm.result.bank : curTotalLoan;
+  const rateIneffective = cardId === 'rate' && turnedOn && (app.form.type === 'fund' || curTotalLoan <= 0 || curBankLoan <= 0);
 
-  const applyBtn = el('applyBudgetBtn');
-  if (guide.feasible) {
-    applyBtn.disabled = false;
-    applyBtn.textContent = `用 ${guide.safeMaxPrice} 万切入详细压力测算 →`;
-  } else {
-    applyBtn.disabled = true;
-    applyBtn.textContent = '当前现金留足底线后暂不足 15% 最低首付，可先调低应急底线或提高现金';
+  let banner = '';
+  if (rateIneffective) {
+    banner = curTotalLoan <= 0
+      ? '📈 利率刺客扑空！你全款无贷款，加息伤不到你分毫'
+      : app.form.type === 'fund'
+        ? '📈 利率刺客扑空！你是纯公积金贷，不受商贷 LPR 上浮影响'
+        : '📈 利率刺客扑空！当前贷款全在公积金内（无商贷），加息伤不到你';
+  } else if (isDowngrade) {
+    const prevTitle = isCareerDowngrade ? '主力裁员' : '鸡娃暴击';
+    banner = `😌 压力减轻：从「${prevTitle}」降至「${meta ? meta.title : ''}」`;
+  } else if (meta) {
+    banner = turnedOn ? `${meta.emoji} ${meta.drama}` : `已卸下「${meta.title}」黑天鹅`;
   }
 
-  getBtnGroup('.bg-reserve-btn').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.bgReserve) === Number(state.reserve));
-  });
-  budgetDirty = false;
+  app.form = nextInput;
+  renderArena({ animateScore: true, banner, shake: turnedOn && !isDowngrade && !rateIneffective });
 }
 
-function setMode(nextMode) {
-  mode = nextMode === 'budget' ? 'budget' : 'stress';
-  el('budgetSection').hidden = mode !== 'budget';
-  el('mainModeWrap').hidden = mode !== 'stress';
-  el('tabStressMode').classList.toggle('active', mode === 'stress');
-  el('tabStressMode').setAttribute('aria-selected', String(mode === 'stress'));
-  el('tabBudgetMode').classList.toggle('active', mode === 'budget');
-  el('tabBudgetMode').setAttribute('aria-selected', String(mode === 'budget'));
-  modeSeg?.sync(false);
-  syncStickyVisibility();
-  if (mode === 'budget') {
-    if (budgetDirty) renderBudgetMode();
-  } else if (stressDirty) {
-    renderStressMode();
-  }
+function handleTapBuff(buffId) {
+  const { nextInput, note } = applyBuffCard(app.form, buffId);
+  app.form = nextInput;
+  syncTrackersFromForm(app.form);
+  renderArena({ animateScore: true, banner: `🛡️ ${note}` });
 }
 
-function updateVerdictRows(scenarioNotes) {
-  const container = el('scenarioVerdicts');
-  if (!container) return;
-  if (!persistentLists.verdictRows || persistentLists.verdictRows.length !== scenarioNotes.length) {
-    const rows = scenarioNotes.map((s) => {
-      const row = document.createElement('div');
-      row.className = 'verdict-row';
-      const left = document.createElement('span');
-      const dot = document.createElement('span');
-      dot.textContent = '●';
-      const labelNode = document.createTextNode('');
-      const endingEl = document.createElement('strong');
-      endingEl.className = 'text-white';
-      left.append(dot, labelNode, endingEl);
-      const right = document.createElement('span');
-      row.append(left, right);
-      return { row, dot, labelNode, endingEl, right };
-    });
-    container.replaceChildren(...rows.map((r) => r.row));
-    persistentLists.verdictRows = rows;
-  }
-  for (let i = 0; i < scenarioNotes.length; i++) {
-    const s = scenarioNotes[i];
-    const r = persistentLists.verdictRows[i];
-    r.dot.style.color = s.color;
-    r.labelNode.nodeValue = ` ${s.label} · 3年后 `;
-    r.endingEl.textContent = s.endingText;
-    r.right.className = s.breachBad ? 'is-bad' : 'is-good';
-    r.right.textContent = s.breachText;
-  }
+function handleDrawBlindBox() {
+  const drawn = drawBlindBox(app.form);
+  app.form = drawn.nextInput;
+  renderArena({ animateScore: true, banner: `🎲 ${drawn.headline}`, shake: true });
 }
 
-function updateCheckupRows(checkup) {
-  const container = el('freedomGrid');
-  if (!container) return;
-  if (!persistentLists.checkupRows || persistentLists.checkupRows.length !== checkup.length) {
-    const rows = checkup.map(() => {
-      const row = document.createElement('div');
-      row.className = 'checkup-row';
-      const k = document.createElement('span');
-      k.className = 'small-muted';
-      const v = document.createElement('strong');
-      row.append(k, v);
-      return { row, k, v };
-    });
-    container.replaceChildren(...rows.map((r) => r.row));
-    persistentLists.checkupRows = rows;
-  }
-  for (let i = 0; i < checkup.length; i++) {
-    const item = checkup[i];
-    const r = persistentLists.checkupRows[i];
-    r.k.textContent = item.label;
-    r.v.className = levelClass(item.level);
-    r.v.textContent = item.level;
-  }
+function handleClearSwans() {
+  app.form = clearAllBlackSwans(app.form);
+  renderArena({ animateScore: true, banner: '🧹 已清零全部黑天鹅，回到顺风局！' });
 }
 
-function renderStressMode() {
-  const vm = buildViewModel(state);
-  lastVm = vm;
-  stressDirty = false;
+function handleResetArena() {
+  if (!app.arenaBaseline) return;
+  app.form = { ...app.arenaBaseline };
+  syncTrackersFromForm(app.form);
+  app.fundOffsetPresetKey = app.arenaBaselineFundKey || 'std';
+  renderArena({ animateScore: true, banner: '↺ 已还原为初始方案' });
+}
 
-  if (!vm.ok) {
-    el('errorBanner').hidden = false;
-    el('errorBanner').textContent = vm.error;
+function handleAlignDown() {
+  const vm = app.lastVm || buildViewModel(app.form);
+  if (!vm || !vm.ok) return;
+  if (vm.display.belowMinDown) {
+    if (vm.result.safeMaxPrice > 0) {
+      updatePriceKeepingRatio(vm.result.safeMaxPrice);
+      app.form.down = Math.min(
+        app.form.price,
+        Math.max(Math.ceil(app.form.price * 0.15), Math.round(Number(app.form.cash) - Number(app.form.extra) - Number(app.form.reserve)))
+      );
+      syncTrackersFromForm(app.form);
+      renderArena({ animateScore: true, banner: `总价已一键拉回 ${app.form.price} 万` });
+    }
     return;
   }
-  el('errorBanner').hidden = true;
-
-  const { input, display, result, chart } = vm;
-  state.down = Number(input.down);
-
-  const setVal = (id, val) => {
-    const node = el(id);
-    if (node && document.activeElement !== node) node.value = String(val);
-  };
-  setVal('numPrice', input.price);
-  setVal('numDown', input.down);
-  setVal('inYears', input.years);
-  setVal('inBankRate', input.bankRate);
-  setVal('inFundRate', input.fundRate);
-  setVal('inFundQuota', input.fund);
-  setVal('inCash', input.cash);
-  setVal('inTotalIncome', input.income);
-  setVal('inTotalExpenses', input.expenses);
-  setVal('inReserve', input.reserve);
-  setVal('inExtra', input.extra);
-  setVal('inPrimaryInc', input.primaryInc);
-  setVal('inSpouseInc', input.spouseInc);
-  setVal('inFundOffset', input.fundOffset);
-  setVal('inMandatory', input.mandatory);
-  setVal('inFlex', input.flex);
-  setVal('inCurrentRent', input.currentRent);
-  setVal('inAnnualBonus', input.annualBonus);
-
-  // Sticky strip
-  el('barMonthly').textContent = `${display.monthlyText} 元`;
-  el('barDown').textContent = `${input.down} 万`;
-  el('barRemain').textContent = display.remainingText;
-  el('barRemain').className = stateClass(display.remainingState);
-
-  const riskCls = display.risk === 'high' ? 'is-high' : display.risk === 'warn' ? 'is-warn' : 'is-safe';
-  el('barRiskBadge').className = `risk-pill ${riskCls}`;
-  el('barRiskBadge').textContent = display.riskText;
-  el('verdictPill').className = `risk-pill ${riskCls} nowrap`;
-  el('verdictPill').textContent = display.riskText;
-  el('bridgeDot').className = `status-dot ${riskCls}`;
-  el('bridgeResult').textContent = display.bridgeResult;
-
-  // Module 1
-  el('payLabel').textContent = display.payLabel;
-  updateAnimatedNumber('heroMonthly', 'heroMonthly', result.first, display.monthlyText);
-  el('heroSub').textContent = display.heroSub;
-  el('lblLoan').textContent = display.totalLoanText;
-  el('lblInterest').textContent = display.interestText;
-  el('barP').style.width = `${display.principalPct}%`;
-  el('barI').style.width = `${display.interestPct}%`;
-  el('fiveYearTruth').textContent = display.fiveYearTruth;
-  el('downPctText').textContent = `首付 ${display.downPct}%`;
-  const loanSyncEl = el('loanSync');
-  let loanStrong = loanSyncEl._strong;
-  if (!loanStrong) {
-    loanStrong = loanSyncEl.querySelector('strong');
-    loanSyncEl._strong = loanStrong;
-  }
-  const loanWanVal = `${Math.max(0, Number(input.price) - Number(input.down))} 万`;
-  if (loanStrong) loanStrong.textContent = loanWanVal;
-  else loanSyncEl.textContent = `贷款 ${loanWanVal}`;
-  el('loanPlanSummaryText').textContent = display.loanPlanSummary;
-
-  // Sheet live summaries
-  const loanLive = el('sheetLoanLive');
-  if (loanLive) {
-    loanLive.textContent = `当前月供 ${display.monthlyText} 元 · ${display.interestText}`;
-  }
-  const splitLive = el('sheetSplitLive');
-  if (splitLive) {
-    splitLive.textContent = `买后剩 ${display.remainingText} · 断收可撑 ${display.runwayText}`;
-  }
-
-  el('bankRateBox').classList.toggle('is-dim', input.type === 'fund');
-  el('fundRateBox').classList.toggle('is-dim', input.type === 'bank');
-  el('fundQuotaRow').hidden = input.type !== 'mixed';
-
-  getBtnGroup('.price-preset-btn').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.pricePreset) === Number(input.price));
-  });
-  getBtnGroup('.ratio-btn').forEach((b) => {
-    b.classList.toggle('active', Math.abs(display.downPct - Math.round(Number(b.dataset.ratio) * 100)) <= 1);
-  });
-  getBtnGroup('.type-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === input.type));
-  getBtnGroup('.method-btn').forEach((b) => b.classList.toggle('active', b.dataset.method === input.method));
-
-  if (sheetController?.isOpen('sheetLoanPlan')) {
-    if (_segSyncRaf) cancelAnimationFrame(_segSyncRaf);
-    _segSyncRaf = requestAnimationFrame(() => {
-      _segSyncRaf = 0;
-      loanTypeSeg?.sync(false);
-      repayMethodSeg?.sync(false);
-    });
-  }
-
-  // Module 2
-  getBtnGroup('.reserve-preset-btn').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.reservePreset) === Number(input.reserve));
-  });
-
-  el('splitSummaryText').textContent = `精确拆分 · 主${input.primaryInc}+伴侣${input.spouseInc}万 · 公积金冲贷${input.fundOffset}万 · 固定${input.mandatory}+浮动${input.flex}万`;
-
-  el('maxDownHint').textContent = display.maxDownHint;
-  el('maxDownHint').className = display.belowMinDown ? 'small-muted is-warn' : 'small-muted';
-  el('safeBudgetHint').textContent = display.safeBudgetHint;
-  el('lockReserveBtn').classList.toggle('active', input.lockReserveToDown);
-  el('lockReserveBtn').textContent = input.lockReserveToDown ? '联动首付：开' : '联动首付：关';
-
-  el('alignDownBanner').hidden = !display.showAlignDown;
-  if (display.showAlignDown) {
-    el('alignDownMsg').textContent = display.alignDownMsg;
-    el('alignDownBtn').textContent = display.alignDownBtn;
-  }
-
-  el('kpiRemain').textContent = display.remainingText;
-  el('kpiRemain').className = `kpi-val ${stateClass(display.remainingState)}`;
-  el('kpiRemainFormula').textContent = display.remainingFormula;
-
-  el('kpiRunway').textContent = display.runwayText;
-  el('kpiRunway').className = `kpi-val ${stateClass(display.runwayState)}`;
-  el('kpiRunwayFormula').textContent = display.runwayFormula;
-
-  el('kpiDep').textContent = display.depText;
-  el('kpiDep').className = `kpi-val ${stateClass(display.depState)}`;
-  el('kpiDepFormula').textContent = display.depFormula;
-
-  el('kpiSurplus').textContent = display.surplusText;
-  el('kpiSurplus').className = `kpi-val ${stateClass(display.surplusState)}`;
-  el('kpiSurplusFormula').textContent = display.surplusFormula;
-
-  // Risk cards (spring height + opacity)
-  el('cardCareer').classList.toggle('on', Boolean(input.careerOn));
-  el('careerSub').textContent = display.careerSub;
-  setRiskCardOpen('career', Boolean(input.careerOn));
-
-  el('cardEdu').classList.toggle('on', Boolean(input.eduOn));
-  el('eduSub').textContent = display.eduSub;
-  setRiskCardOpen('edu', Boolean(input.eduOn));
-
-  el('cardOneOff').classList.toggle('on', Boolean(input.oneOffOn));
-  el('oneOffSub').textContent = display.oneOffSub;
-  setRiskCardOpen('oneOff', Boolean(input.oneOffOn));
-
-  el('cardRate').classList.toggle('on', Boolean(input.rateOn));
-  el('rateSub').textContent = display.rateSub;
-  setRiskCardOpen('rate', Boolean(input.rateOn));
-
-  el('spouseZeroBtn').hidden = !display.hasSpouse;
-  getBtnGroup('.cmode-btn').forEach((b) => b.classList.toggle('amber-active', b.dataset.cmode === input.careerMode));
-  getBtnGroup('.cmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.cmonth) === Number(input.careerMonth)));
-  getBtnGroup('.etier-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.etier) === Number(input.eduTier)));
-  getBtnGroup('.ekids-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.ekids) === Number(input.eduKids)));
-  getBtnGroup('.emonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.emonth) === Number(input.eduMonth)));
-  getBtnGroup('.oamt-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.oamt) === Number(input.oneOffAmt)));
-  getBtnGroup('.omonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.omonth) === Number(input.oneOffMonth)));
-  getBtnGroup('.rhike-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rhike) === Number(input.rateHike)));
-  getBtnGroup('.rmonth-btn').forEach((b) => b.classList.toggle('amber-active', Number(b.dataset.rmonth) === Number(input.rateMonth)));
-
-  // Collision banner
-  el('collisionBanner').hidden = !result.hasCollision;
-  if (result.hasCollision) {
-    el('collisionBanner').textContent = '⚠ ' + display.collisionText;
-  }
-
-  // Persistent morphing chart & verdicts (zero DOM churn)
-  renderChart(chart);
-  updateVerdictRows(display.scenarioNotes);
-  updateCheckupRows(display.checkup);
-  el('replanNote').textContent = display.replanNote;
+  app.form.down = vm.result.safeMaxDown;
+  syncTrackersFromForm(app.form);
+  renderArena({ animateScore: true, banner: `首付已调至 ${app.form.down} 万，守住应急底线` });
 }
 
-function render() {
-  if (mode === 'budget') {
-    stressDirty = true;
-    renderBudgetMode();
-  } else {
-    budgetDirty = true;
-    renderStressMode();
+// ================================================================
+// CANVAS 2D 36-MONTH SURVIVAL CURVE (RETINA + SCRUBBABLE)
+// ================================================================
+const CHART_COLORS = ['#00A86B', '#FF8A00', '#FF3B5C'];
+
+function updateScrubBar(chart) {
+  if (!chart) return;
+  const m = clamp(Math.round(app.scrubMonth), 0, 36);
+  el('scrubMonth').textContent = m === 0 ? '买后当月' : `买后第 ${m} 月`;
+  for (let i = 0; i < 3; i++) {
+    const p = chart.paths[i];
+    el(`scrubV${i}`).textContent = p ? `${(p.values[m] / 10000).toFixed(1)}万` : '--';
   }
-  saveState();
 }
 
-// ---------- Delegated Instant Press Feedback ----------
-function bindPressFeedback() {
-  let pressedEl = null;
-  const clearPressed = () => {
-    if (pressedEl) {
-      pressedEl.classList.remove('is-pressed');
-      pressedEl = null;
+function drawCashChart(chartData, activeDebuffCount = 0) {
+  const canvas = el('cashChart');
+  if (!canvas || !chartData) return;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(260, Math.round(rect.width || 480));
+  const height = Math.max(180, Math.round(rect.height || 200));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const { reserve, reserveWan, minVal: lo, span, paths } = chartData;
+  const padLeft = 40;
+  const padRight = 14;
+  const padTop = 18;
+  const padBottom = 24;
+  const plotW = Math.max(10, width - padLeft - padRight);
+  const plotH = Math.max(10, height - padTop - padBottom);
+
+  const x = (i) => padLeft + (i / 36) * plotW;
+  const y = (v) => padTop + plotH - ((v - lo) / span) * plotH;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Grid lines
+  ctx.font = 'bold 10.5px -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = 'rgba(20,20,20,0.08)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.fillStyle = '#777777';
+  for (let j = 0; j < 4; j++) {
+    const v = lo + (j * span) / 3;
+    const py = y(v);
+    ctx.moveTo(padLeft, py);
+    ctx.lineTo(width - padRight, py);
+    ctx.fillText(`${(v / 10000).toFixed(0)}万`, padLeft - 5, py);
+  }
+  ctx.stroke();
+
+  // Reserve dashed line
+  const ry = y(reserve);
+  ctx.beginPath();
+  ctx.strokeStyle = '#141414';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([5, 4]);
+  ctx.moveTo(padLeft, ry);
+  ctx.lineTo(width - padRight, ry);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#141414';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`底线 ${reserveWan}万`, padLeft + 6, Math.max(13, ry - 4));
+
+  // Draw order: when no debuffs active, draw stress first so normal green line stays visible on top
+  const drawOrder = activeDebuffCount === 0 ? [2, 1, 0] : [2, 0, 1];
+  for (let k = 0; k < drawOrder.length; k++) {
+    const idx = drawOrder[k];
+    const series = paths[idx];
+    if (!series) continue;
+    ctx.beginPath();
+    ctx.strokeStyle = CHART_COLORS[idx] || series.color;
+    ctx.lineWidth = idx === 0 ? 2.6 : 2.3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < series.values.length; i++) {
+      const px = x(i);
+      const py = y(series.values[i]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    if (series.breach !== null) {
+      const bx = x(series.breach);
+      const by = y(series.values[series.breach]);
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(255,59,92,0.22)';
+      ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.fillStyle = '#FF3B5C';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.arc(bx, by, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Scrub cursor
+  const sm = clamp(Math.round(app.scrubMonth), 0, 36);
+  const sx = x(sm);
+  ctx.beginPath();
+  ctx.strokeStyle = app.isScrubbing ? 'rgba(20,20,20,0.65)' : 'rgba(20,20,20,0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.moveTo(sx, padTop);
+  ctx.lineTo(sx, padTop + plotH);
+  ctx.stroke();
+
+  for (let i = 0; i < 3; i++) {
+    const s = paths[i];
+    if (!s) continue;
+    const sy = y(s.values[sm]);
+    ctx.beginPath();
+    ctx.fillStyle = CHART_COLORS[i];
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.8;
+    ctx.arc(sx, sy, app.isScrubbing ? 4.8 : 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // X labels
+  ctx.fillStyle = '#777777';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  [0, 12, 24, 36].forEach((n) => {
+    ctx.fillText(n === 0 ? '买后' : `${n}月`, x(n), height - 3);
+  });
+}
+
+function bindChartScrub() {
+  const canvas = el('cashChart');
+  if (!canvas) return;
+  let pointerId = null;
+
+  const updateFromClientX = (clientX) => {
+    const rect = app.chartRect || canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const padLeft = 40;
+    const padRight = 14;
+    const plotW = Math.max(10, rect.width - padLeft - padRight);
+    const localX = clientX - rect.left;
+    const ratio = clamp((localX - padLeft) / plotW, 0, 1);
+    const nextM = Math.round(ratio * 36);
+    if (nextM !== app.scrubMonth || !app.isScrubbing) {
+      app.scrubMonth = nextM;
+      if (app.lastVm && app.lastVm.ok) {
+        drawCashChart(app.lastVm.chart, app.lastConf ? app.lastConf.activeDebuffCount : 0);
+        updateScrubBar(app.lastVm.chart);
+      }
     }
   };
 
-  document.addEventListener('pointerdown', (e) => {
+  canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const target = e.target.closest('.pressable, .mode-btn, .m-seg-btn');
-    if (!target || target.disabled) return;
-    if (pressedEl && pressedEl !== target) pressedEl.classList.remove('is-pressed');
-    pressedEl = target;
-    target.classList.add('is-pressed');
+    pointerId = e.pointerId;
+    app.chartRect = canvas.getBoundingClientRect();
+    app.isScrubbing = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    updateFromClientX(e.clientX);
   });
 
-  document.addEventListener('pointerup', clearPressed, { passive: true });
-  document.addEventListener('pointercancel', clearPressed, { passive: true });
-  window.addEventListener('blur', clearPressed, { passive: true });
-}
-
-// ---------- Hold-to-Accelerate Steppers ----------
-function bindHoldSteppers() {
-  document.querySelectorAll('.step-btn, .step-mini-btn').forEach((btn) => {
-    const field = btn.dataset.stepField;
-    const delta = Number(btn.dataset.stepDelta) || 0;
-    let holdTimer = 0;
-    let repeatTimer = 0;
-    let activePointerId = null;
-
-    const stopRepeat = () => {
-      clearTimeout(holdTimer);
-      clearTimeout(repeatTimer);
-      holdTimer = 0;
-      repeatTimer = 0;
-      activePointerId = null;
-    };
-
-    const startRepeatLoop = (delayMs, stepCount) => {
-      repeatTimer = setTimeout(() => {
-        if (activePointerId === null) return;
-        applyStep(field, delta);
-        const nextDelay = stepCount < 3 ? 130 : stepCount < 8 ? 85 : 55;
-        startRepeatLoop(nextDelay, stepCount + 1);
-      }, delayMs);
-    };
-
-    btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      e.preventDefault();
-      stopRepeat();
-      activePointerId = e.pointerId;
-      try {
-        btn.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture edge cases.
-      }
-      applyStep(field, delta);
-      holdTimer = setTimeout(() => {
-        if (activePointerId !== null) {
-          startRepeatLoop(150, 0);
-        }
-      }, 360);
-    });
-
-    btn.addEventListener('pointerup', stopRepeat);
-    btn.addEventListener('pointercancel', stopRepeat);
-    btn.addEventListener('lostpointercapture', stopRepeat);
-    btn.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse') stopRepeat();
-    });
-
-    // Keyboard accessibility (Enter / Space)
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        applyStep(field, delta);
-      }
-    });
+  canvas.addEventListener('pointermove', (e) => {
+    if (pointerId !== e.pointerId) return;
+    updateFromClientX(e.clientX);
   });
+
+  const end = (e) => {
+    if (pointerId !== null && e.pointerId !== undefined && pointerId !== e.pointerId) return;
+    pointerId = null;
+    app.chartRect = null;
+    app.isScrubbing = false;
+    if (app.lastVm && app.lastVm.ok) {
+      drawCashChart(app.lastVm.chart, app.lastConf ? app.lastConf.activeDebuffCount : 0);
+    }
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('lostpointercapture', end);
 }
 
+// ================================================================
+// HIGH-RES POSTER GENERATOR (SAME 750x1080 DESIGN AS MINIPROGRAM)
+// ================================================================
+function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+  const chars = Array.from(String(text || ''));
+  let line = '';
+  let curY = y;
+  let lineCount = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const testLine = line + chars[i];
+    if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+      lineCount++;
+      if (lineCount >= maxLines) {
+        ctx.fillText(line.slice(0, -1) + '…', x, curY, maxWidth);
+        return curY + lineHeight;
+      }
+      ctx.fillText(line, x, curY, maxWidth);
+      line = chars[i];
+      curY += lineHeight;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, x, curY, maxWidth);
+    curY += lineHeight;
+  }
+  return curY;
+}
+
+function generatePoster() {
+  const { vm, conf } = ensureFullVmAndConf();
+  if (!vm.ok || !conf.ok) {
+    showToast('当前输入有误，无法生成海报');
+    return;
+  }
+
+  const W = 750;
+  const H = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * 2;
+  canvas.height = H * 2;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+
+  const pal = TONE_PALETTE[conf.tier.tone] || TONE_PALETTE.yellow;
+  const personaLabel = `${app.activePersonaEmoji || '🏠'} ${app.activePersonaName || '买房人设'}`;
+  const fontFam = '"PingFang SC", -apple-system, "Microsoft YaHei", sans-serif';
+
+  ctx.fillStyle = '#FFFDF5';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(20,20,20,0.06)';
+  for (let gx = 28; gx < W; gx += 34) {
+    for (let gy = 28; gy < H; gy += 34) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const drawBox = (x, y, w, h, fill, s = 10) => {
+    ctx.fillStyle = '#141414';
+    ctx.fillRect(x + s, y + s, w, h);
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x, y, w, h);
+  };
+
+  ctx.fillStyle = '#141414';
+  ctx.font = `900 30px ${fontFam}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${APP_NAME} · ${personaLabel}`, 48, 44, W - 96);
+  ctx.font = `700 22px ${fontFam}`;
+  ctx.fillStyle = '#555555';
+  ctx.fillText('home.dayai.vip · 纯本地现金流精算 · 零上传', 48, 86, W - 96);
+
+  drawBox(44, 136, W - 88, 360, pal.bg, 12);
+
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(74, 166, 360, 56);
+  ctx.fillStyle = pal.badgeInk;
+  ctx.font = `900 28px ${fontFam}`;
+  ctx.fillText(`${conf.mbtiCode} · ${conf.mbtiTitle}`, 92, 180, 324);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(W - 256, 166, 182, 56);
+  ctx.strokeStyle = '#141414';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(W - 256, 166, 182, 56);
+  ctx.fillStyle = '#141414';
+  ctx.font = `900 24px ${fontFam}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(conf.tier.title, W - 256 + 91, 166 + 28, 162);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  ctx.fillStyle = pal.ink;
+  ctx.font = `900 148px ${fontFam}`;
+  ctx.fillText(String(conf.score), 74, 232);
+  const numW = ctx.measureText(String(conf.score)).width;
+  ctx.font = `900 40px ${fontFam}`;
+  ctx.fillText('/ 100', 84 + numW, 326);
+
+  const barX = 74;
+  const barY = 412;
+  const blockW = 53;
+  const gap = 8;
+  for (let i = 0; i < 10; i++) {
+    const filled = conf.hpBlocks[i] && conf.hpBlocks[i].filled;
+    ctx.fillStyle = filled ? '#141414' : 'rgba(255,255,255,0.65)';
+    ctx.fillRect(barX + i * (blockW + gap), barY, blockW, 28);
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(barX + i * (blockW + gap), barY, blockW, 28);
+  }
+
+  ctx.fillStyle = pal.ink;
+  ctx.font = `800 24px ${fontFam}`;
+  ctx.fillText(`${conf.mbtiTag}  |  总价 ${vm.input.price}万 · 首付 ${vm.input.down}万`, 74, 454, W - 148);
+
+  drawBox(44, 526, W - 88, 210, '#FFFFFF', 10);
+  ctx.fillStyle = '#7B61FF';
+  ctx.fillRect(70, 550, 152, 42);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `900 24px ${fontFam}`;
+  ctx.fillText('毒舌鉴定', 94, 559);
+
+  ctx.fillStyle = '#141414';
+  ctx.font = `800 28px ${fontFam}`;
+  drawWrappedText(ctx, conf.roast, 70, 610, W - 140, 40, 3);
+
+  const isPrincipal = vm.input.method === 'principal';
+  const pmtLabel = vm.display.hasFundOffset
+    ? (isPrincipal ? '首月实掏' : '实掏月供')
+    : (isPrincipal ? '首月还款' : '每月还款');
+  const pmtSub = vm.result && vm.result.total <= 0
+    ? '全款无月供'
+    : vm.display.hasFundOffset
+      ? `总月供¥${vm.display.monthlyText}`
+      : isPrincipal
+        ? '等额本金·逐月降'
+        : `${vm.input.years}年 · 等额本息`;
+
+  const kpiW = (W - 88 - 32) / 3;
+  const kpis = [
+    { label: pmtLabel, val: (vm.display.hasFundOffset ? vm.display.effectiveMonthlyText : vm.display.monthlyText) + '元', sub: pmtSub, bg: '#C8FF3E' },
+    { label: '买后还剩', val: vm.display.remainingText, sub: `底线 ${vm.input.reserve}万`, bg: '#FFD43B' },
+    { label: '断收可撑', val: vm.display.runwayText, sub: '仅付月供+刚性', bg: '#00E599' },
+  ];
+  for (let k = 0; k < kpis.length; k++) {
+    const kx = 44 + k * (kpiW + 16);
+    drawBox(kx, 766, kpiW, 148, kpis[k].bg, 8);
+    ctx.fillStyle = '#141414';
+    ctx.font = `700 23px ${fontFam}`;
+    ctx.fillText(kpis[k].label, kx + 18, 784, kpiW - 36);
+    ctx.font = `900 32px ${fontFam}`;
+    ctx.fillText(kpis[k].val, kx + 18, 824, kpiW - 36);
+    ctx.fillStyle = '#333333';
+    ctx.font = `700 20px ${fontFam}`;
+    ctx.fillText(kpis[k].sub, kx + 18, 872, kpiW - 36);
+  }
+
+  drawBox(44, 944, W - 88, 92, '#141414', 6);
+  ctx.fillStyle = '#C8FF3E';
+  ctx.font = `900 24px ${fontFam}`;
+  const shockLabel = conf.activeDebuffCount > 0
+    ? `已叠加 ${conf.activeDebuffCount} 张黑天鹅考验 · 买房底气测算 · home.dayai.vip`
+    : '买房底气测算 · 纯本地现金流精算 · home.dayai.vip';
+  ctx.fillText(shockLabel, 68, 976, W - 136);
+
+  const dataUrl = canvas.toDataURL('image/png');
+  el('posterPreviewImg').src = dataUrl;
+  const dl = el('btnDownloadPoster');
+  dl.href = dataUrl;
+  dl.download = `买房底气测算-${conf.score}分-${conf.mbtiCode}.png`;
+  el('posterModal').hidden = false;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ================================================================
+// EVENT BINDINGS
+// ================================================================
 function bindEvents() {
-  bindPressFeedback();
-  bindHoldSteppers();
-  bindChartScrubbing();
-
-  // Segmented controls
-  modeSeg = attachSegmentedIndicator(el('modeSwitch'), '.mode-btn.active');
-  loanTypeSeg = attachSegmentedIndicator(el('segLoanType'), '.type-btn.active');
-  repayMethodSeg = attachSegmentedIndicator(el('segRepayMethod'), '.method-btn.active');
-
-  // Bottom sheets
-  sheetController = createBottomSheetController((sheetId) => {
-    if (sheetId === 'sheetLoanPlan') {
-      requestAnimationFrame(() => {
-        loanTypeSeg?.sync(true);
-        repayMethodSeg?.sync(true);
-      });
-    }
+  // Navigation
+  el('btnBackToLobby').addEventListener('click', () => setStage('lobby'));
+  el('btnGoSetup').addEventListener('click', () => setStage('setup'));
+  el('btnArenaGoLobby').addEventListener('click', () => setStage('lobby'));
+  el('btnSharedOwn').addEventListener('click', () => {
+    app.isSharedView = false;
+    setStage('lobby');
   });
 
-  el('openLoanSheetBtn').addEventListener('click', () => sheetController.open('sheetLoanPlan'));
-  el('openSplitSheetBtn').addEventListener('click', () => sheetController.open('sheetSplit'));
-  el('openCompareBtn').addEventListener('click', () => sheetController.open('sheetCompare'));
-
-  // Anchored help popover
-  const popover = createPopoverController();
-  document.querySelectorAll('.help-dot').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      popover.open(btn);
-    });
+  // Setup persona name
+  el('btnToggleEditName').addEventListener('click', () => {
+    app.editingPersonaName = !app.editingPersonaName;
+    renderSetup();
+    if (app.editingPersonaName) el('inPersonaName').focus();
+  });
+  el('inPersonaName').addEventListener('input', (e) => {
+    app.activePersonaName = e.target.value;
+    el('setupPersonaName').textContent = app.activePersonaName || '我的买房人设';
+    el('launchBtnTxt').textContent = `🔥 测算【${app.activePersonaName || '我的方案'}】的底气 →`;
   });
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (popover.isOpen()) {
-      popover.close();
-      return;
-    }
-    if (sheetController.isOpen()) {
-      sheetController.closeActive();
-    }
+  // Budget inline helper
+  el('btnToggleBudgetHelper').addEventListener('click', () => {
+    app.budgetHelperOpen = !app.budgetHelperOpen;
+    renderSetup();
+  });
+  el('btnApplyBudget').addEventListener('click', () => {
+    if (!app.lastBudget || !app.lastBudget.feasible) return;
+    app.form.price = app.lastBudget.safeMaxPrice;
+    app.form.down = app.lastBudget.maxSafeDown;
+    syncTrackersFromForm(app.form);
+    app.budgetHelperOpen = false;
+    renderSetup();
+    showToast(`已填入 ${app.lastBudget.safeMaxPrice} 万安全预算`);
   });
 
-  // Top mode switch
-  el('tabStressMode').addEventListener('click', () => setMode('stress'));
-  el('tabBudgetMode').addEventListener('click', () => setMode('budget'));
-
-  // Mode 2 inputs
-  el('bgCash').addEventListener('input', (e) => {
-    state.cash = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-    render();
-  });
-  el('bgExtra').addEventListener('input', (e) => {
-    state.extra = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
-    render();
-  });
-  el('bgIncome').addEventListener('input', (e) => {
-    setTotalIncome(e.target.value);
-    render();
-  });
-  el('bgExpenses').addEventListener('input', (e) => {
-    setTotalExpenses(e.target.value);
-    render();
-  });
-  document.querySelectorAll('.bg-reserve-btn').forEach((btn) => {
+  // Steppers
+  document.querySelectorAll('[data-step-field]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.reserve = Number(btn.dataset.bgReserve);
-      render();
-    });
-  });
-  el('applyBudgetBtn').addEventListener('click', () => {
-    if (!lastBudget || !lastBudget.feasible) return;
-    state.price = lastBudget.safeMaxPrice;
-    state.down = lastBudget.maxSafeDown;
-    stressDirty = true;
-    setMode('stress');
-    saveState();
-    showToast(`已填入 ${lastBudget.safeMaxPrice} 万预算，继续压力测算`);
-  });
-
-  el('numPrice').addEventListener('input', (e) => {
-    updatePrice(Number(e.target.value) || 0);
-    render();
-  });
-  el('numDown').addEventListener('input', (e) => {
-    state.lockReserveToDown = false;
-    state.down = Math.min(Number(state.price) || 0, Math.max(0, Number(e.target.value) || 0));
-    render();
-  });
-
-  document.querySelectorAll('.price-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      updatePrice(Number(btn.dataset.pricePreset));
-      render();
+      const field = btn.dataset.stepField;
+      const delta = Number(btn.dataset.stepDelta) || 0;
+      if (field === 'price') {
+        updatePriceKeepingRatio((Number(app.form.price) || 0) + delta);
+      } else if (field === 'down') {
+        app.form.lockReserveToDown = false;
+        app.form.down = Math.min(Number(app.form.price) || 0, Math.max(0, (Number(app.form.down) || 0) + delta));
+        syncTrackersFromForm(app.form);
+      }
+      renderSetup();
     });
   });
 
-  document.querySelectorAll('.ratio-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.lockReserveToDown = false;
-      const p = Number(state.price) || 0;
-      state.down = Math.round(p * Number(btn.dataset.ratio));
-      render();
-    });
-  });
-
-  // Save to compare
-  el('saveCompareBtn').addEventListener('click', () => {
-    const vm = ensureLastVm();
-    if (!vm || !vm.ok) return;
-    if (savedHouses.length >= 3) {
-      showToast('最多暂存 3 套对比，可先在对比面板移除一套');
-      sheetController.open('sheetCompare');
-      return;
+  // Setup numeric inputs
+  el('inPrice').addEventListener('input', (e) => {
+    const raw = e.target.value;
+    if (raw === '') {
+      app.form.price = '';
+    } else {
+      const p = Number(raw);
+      if (Number.isFinite(p) && p > 0) updatePriceKeepingRatio(p);
+      else app.form.price = raw;
     }
-    const snap = buildCompareSnapshot(state, vm);
-    if (!snap) return;
-    savedHouses.push(snap);
-    saveCompareList();
-    renderCompareStrip();
-    showToast(`已暂存「${snap.label}」至对比 (${savedHouses.length}/3)`);
+    renderSetup();
+  });
+  el('inDown').addEventListener('input', (e) => {
+    const raw = e.target.value;
+    app.form.lockReserveToDown = false;
+    app.form.down = raw === '' ? '' : Math.max(0, Number(raw));
+    syncTrackersFromForm(app.form);
+    renderSetup();
   });
 
-  el('clearCompareBtn').addEventListener('click', () => {
-    savedHouses = [];
-    saveCompareList();
-    renderCompareStrip();
-    showToast('已清空对比栏');
-  });
-
-  document.querySelectorAll('.reserve-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.reserve = Number(btn.dataset.reservePreset);
-      render();
-    });
-  });
-
-  // Core family inputs
-  el('inTotalIncome').addEventListener('input', (e) => {
-    setTotalIncome(e.target.value);
-    render();
-  });
-  el('inTotalExpenses').addEventListener('input', (e) => {
-    setTotalExpenses(e.target.value);
-    render();
-  });
-  el('inReserve').addEventListener('input', (e) => {
-    state.reserve = Math.max(0, Number(e.target.value) || 0);
-    render();
-  });
-
-  const numBindings = [
+  const directFields = [
+    ['inCash', 'cash'],
+    ['inExtra', 'extra'],
+    ['inReserve', 'reserve'],
     ['inYears', 'years'],
     ['inBankRate', 'bankRate'],
     ['inFundRate', 'fundRate'],
-    ['inFundQuota', 'fund'],
-    ['inCash', 'cash'],
-    ['inExtra', 'extra'],
+    ['inFund', 'fund'],
     ['inPrimaryInc', 'primaryInc'],
     ['inSpouseInc', 'spouseInc'],
-    ['inFundOffset', 'fundOffset'],
     ['inMandatory', 'mandatory'],
     ['inFlex', 'flex'],
   ];
-  numBindings.forEach(([id, key]) => {
+  directFields.forEach(([id, key]) => {
     el(id).addEventListener('input', (e) => {
-      const val = e.target.value === '' ? '' : Number(e.target.value);
-      state[key] = val;
-      render();
-    });
-  });
-
-  el('inCurrentRent').addEventListener('input', (e) => {
-    state.currentRent = e.target.value;
-    saveState();
-  });
-  el('inAnnualBonus').addEventListener('input', (e) => {
-    state.annualBonus = e.target.value;
-    saveState();
-  });
-
-  document.querySelectorAll('.type-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.type = btn.dataset.type;
-      render();
-    });
-  });
-  document.querySelectorAll('.method-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.method = btn.dataset.method;
-      render();
-    });
-  });
-
-  el('lockReserveBtn').addEventListener('click', () => {
-    state.lockReserveToDown = !state.lockReserveToDown;
-    render();
-  });
-
-  el('alignDownBtn').addEventListener('click', () => {
-    if (!lastVm || !lastVm.ok) return;
-    if (lastVm.display.belowMinDown) {
-      if (lastVm.result.safeMaxPrice > 0) {
-        updatePrice(lastVm.result.safeMaxPrice);
-        state.down = Math.min(
-          state.price,
-          Math.max(Math.ceil(state.price * 0.15), Math.round(Number(state.cash) - Number(state.extra) - Number(state.reserve)))
-        );
-        render();
-        showToast(`已将看房总价调整至安全上限 ${state.price} 万`);
+      const raw = e.target.value;
+      app.form[key] = raw === '' ? '' : Number(raw);
+      if (key === 'primaryInc' || key === 'spouseInc') {
+        app.isDualEarner = (Number(app.form.spouseInc) || 0) > 0;
       }
+      renderSetup();
+    });
+  });
+
+  el('inTotalIncome').addEventListener('input', (e) => {
+    setTotalIncome(e.target.value);
+    renderSetup();
+  });
+  el('inTotalExpenses').addEventListener('input', (e) => {
+    setTotalExpenses(e.target.value);
+    renderSetup();
+  });
+  el('inFundOffsetYuan').addEventListener('input', (e) => {
+    const yuan = Math.max(0, Number(e.target.value) || 0);
+    app.form.fundOffset = round2(yuan / 10000);
+    app.fundOffsetPresetKey = yuan <= 0 ? 'none' : 'custom';
+    renderSetup();
+  });
+
+  // Earner mode toggle
+  el('btnEarnerSingle').addEventListener('click', () => {
+    const total = round2((Number(app.form.primaryInc) || 0) + (Number(app.form.spouseInc) || 0));
+    app.isDualEarner = false;
+    app.form.primaryInc = total;
+    app.form.spouseInc = 0;
+    if (app.fundOffsetPresetKey !== 'custom') {
+      const presets = estimateFundOffsetPresets(app.form);
+      const hit = presets.find((p) => p.key === app.fundOffsetPresetKey);
+      if (hit) app.form.fundOffset = hit.val;
+    }
+    renderSetup();
+  });
+  el('btnEarnerDual').addEventListener('click', () => {
+    const total = round2((Number(app.form.primaryInc) || 0) + (Number(app.form.spouseInc) || 0));
+    app.isDualEarner = true;
+    if ((Number(app.form.spouseInc) || 0) <= 0 && total > 0) {
+      app.form.primaryInc = round2(total * 0.6);
+      app.form.spouseInc = round2(Math.max(0, total - app.form.primaryInc));
+    }
+    if (app.fundOffsetPresetKey !== 'custom') {
+      const presets = estimateFundOffsetPresets(app.form);
+      const hit = presets.find((p) => p.key === app.fundOffsetPresetKey);
+      if (hit) app.form.fundOffset = hit.val;
+    }
+    renderSetup();
+  });
+
+  // Lock reserve
+  el('btnLockReserve').addEventListener('click', () => {
+    app.form.lockReserveToDown = !app.form.lockReserveToDown;
+    renderSetup();
+    showToast(app.form.lockReserveToDown ? '已开启护底线联动首付' : '已关闭护底线联动');
+  });
+
+  // Advanced toggle
+  const toggleAdv = () => {
+    app.advancedOpen = !app.advancedOpen;
+    renderSetup();
+  };
+  el('btnToggleAdvanced').addEventListener('click', toggleAdv);
+  el('btnToggleAdvanced').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleAdv();
+    }
+  });
+
+  // Setup bottom bar
+  el('btnSaveSetupPersona').addEventListener('click', saveCurrentAsPersona);
+  el('btnStartMeasure').addEventListener('click', enterArenaFromCurrent);
+
+  // Arena gameplay buttons
+  el('btnHeroBlindBox').addEventListener('click', handleDrawBlindBox);
+  el('btnDeckBlindBox').addEventListener('click', handleDrawBlindBox);
+  el('btnClearSwans').addEventListener('click', handleClearSwans);
+  el('btnHeroReset').addEventListener('click', handleResetArena);
+  el('btnBuffReset').addEventListener('click', handleResetArena);
+  el('btnHeroSave').addEventListener('click', saveCurrentAsPersona);
+  el('btnAlignDown').addEventListener('click', handleAlignDown);
+
+  // PK Compare
+  el('btnSaveCompare').addEventListener('click', () => {
+    const { vm, conf } = ensureFullVmAndConf();
+    if (!vm.ok || !conf.ok) return;
+    if (app.savedHouses.length >= 3) {
+      showToast('擂台最多存 3 套方案，请先移除一套');
       return;
     }
-    state.down = lastVm.result.safeMaxDown;
-    render();
-    showToast(`已将首付调至 ${state.down} 万，守住应急底线`);
+    const snap = buildCompareSnapshot(app.form, vm, `${app.activePersonaName} · ${app.form.price}万`);
+    if (!snap) return;
+    snap.score = conf.score;
+    snap.tierTone = conf.tier.tone;
+    snap.tierTitle = conf.tier.title;
+    snap.mbtiCode = conf.mbtiCode;
+    snap.mbtiTitle = conf.mbtiTitle;
+    app.savedHouses.push(snap);
+    app.savedHouses.sort((a, b) => (b.score || 0) - (a.score || 0));
+    saveCompareList();
+    renderPkList();
+    showToast(`已存进擂台：${conf.score}分`);
+  });
+  el('btnClearCompare').addEventListener('click', () => {
+    app.savedHouses = [];
+    saveCompareList();
+    renderPkList();
+    showToast('已清空 PK 擂台');
   });
 
-  // Risk card toggles
-  const toggleMap = { career: 'careerOn', edu: 'eduOn', oneOff: 'oneOffOn', rate: 'rateOn' };
-  document.querySelectorAll('[data-toggle]').forEach((head) => {
-    const toggle = () => {
-      const k = toggleMap[head.dataset.toggle];
-      if (!k) return;
-      state[k] = !state[k];
-      render();
-    };
-    head.addEventListener('click', toggle);
-    head.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggle();
-      }
-    });
+  // Share, Poster & AI
+  el('btnGeneratePoster').addEventListener('click', generatePoster);
+  el('btnClosePoster').addEventListener('click', () => { el('posterModal').hidden = true; });
+  el('posterBackdrop').addEventListener('click', () => { el('posterModal').hidden = true; });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el('posterModal').hidden) {
+      el('posterModal').hidden = true;
+    }
   });
 
-  const chipBindings = [
-    ['.cmode-btn', 'cmode', 'careerMode', false],
-    ['.cmonth-btn', 'cmonth', 'careerMonth', true],
-    ['.etier-btn', 'etier', 'eduTier', true],
-    ['.ekids-btn', 'ekids', 'eduKids', true],
-    ['.emonth-btn', 'emonth', 'eduMonth', true],
-    ['.oamt-btn', 'oamt', 'oneOffAmt', true],
-    ['.omonth-btn', 'omonth', 'oneOffMonth', true],
-    ['.rhike-btn', 'rhike', 'rateHike', true],
-    ['.rmonth-btn', 'rmonth', 'rateMonth', true],
-  ];
-  chipBindings.forEach(([sel, dataKey, stateKey, isNum]) => {
-    document.querySelectorAll(sel).forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state[stateKey] = isNum ? Number(btn.dataset[dataKey]) : btn.dataset[dataKey];
-        render();
-      });
-    });
+  el('btnShareLink').addEventListener('click', () => {
+    const url = `${window.location.origin}${window.location.pathname}?${encodeShareQuery(app.form)}`;
+    copyText(url, '已复制战局链接，发给伴侣点开即测同款');
+  });
+  el('btnCopySummary').addEventListener('click', () => {
+    const { vm } = ensureFullVmAndConf();
+    copyText(buildSummaryText(app.form, vm, { platform: 'web' }), '已复制买房底气战报');
+  });
+  el('btnToggleAiDrawer').addEventListener('click', () => {
+    app.aiDrawerOpen = !app.aiDrawerOpen;
+    el('aiInlineDrawer').hidden = !app.aiDrawerOpen;
+  });
+  el('inCurrentRent').addEventListener('input', (e) => { app.form.currentRent = e.target.value; });
+  el('inAnnualBonus').addEventListener('input', (e) => { app.form.annualBonus = e.target.value; });
+  el('btnCopyAiPrompt').addEventListener('click', () => {
+    const { vm } = ensureFullVmAndConf();
+    copyText(buildAiSkillPrompt(app.form, vm, { platform: 'web' }), '已复制完整数据 + AI 深度问诊提示词');
   });
 
-  el('copySummaryBtn').addEventListener('click', () => {
-    copyText(buildSummaryText(state, ensureLastVm(), { platform: 'web' }), '已复制测算摘要');
-  });
-
-  el('shareLinkBtn').addEventListener('click', () => {
-    const url = `${window.location.origin}${window.location.pathname}?${encodeShareQuery(state)}`;
-    copyText(url, '已复制带参数分享链接');
-  });
-
-  document.querySelectorAll('.copy-ai-trigger').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      copyText(buildAiSkillPrompt(state, ensureLastVm(), { platform: 'web' }), '已复制当前数据 + AI Skill 提示词，粘贴给 AI 即可');
-    });
-  });
-
-  el('resetBtn').addEventListener('click', () => {
-    state = { ...DEFAULT_INPUT };
-    render();
-    showToast('已恢复默认示例数据');
-  });
-
-  window.addEventListener('pagehide', flushSaveState);
-  window.addEventListener('beforeunload', flushSaveState);
+  bindChartScrub();
+  window.addEventListener('resize', () => {
+    if (app.stage === 'arena' && app.lastVm && app.lastVm.ok) {
+      drawCashChart(app.lastVm.chart, app.lastConf ? app.lastConf.activeDebuffCount : 0);
+    }
+  }, { passive: true });
 }
 
-loadInitialState();
-initRiskAnimators();
+// ================================================================
+// BOOTSTRAP
+// ================================================================
+loadStorage();
+initStaticSetupChips();
 bindEvents();
-initStickyObserver();
-renderCompareStrip();
-setMode(window.location.search ? 'stress' : 'budget');
-requestAnimationFrame(() => modeSeg?.sync(true));
+
+const shared = decodeShareQuery(window.location.search);
+if (shared) {
+  app.isSharedView = true;
+  app.activePersonaName = '好友的买房方案';
+  app.activePersonaEmoji = '🎯';
+  app.activePersonaVibe = '来自好友分享的战局';
+  app.form = normalizeForm(shared);
+  syncTrackersFromForm(app.form);
+  enterArenaFromCurrent();
+} else {
+  setStage('lobby');
+}

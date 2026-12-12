@@ -3,695 +3,575 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#f5f5f7">
-  <meta name="description" content="房贷现金流计算器：免费开源的房贷与家庭现金流压力测试工具。支持反向算预算、多套房对比、算清月供与5年剩余本金、买完手里还剩多少钱、完全没收入能撑多久。">
-  <title>房贷现金流计算器 · 算清月供，也算清买房后的生活</title>
+  <meta name="theme-color" content="#FFFDF5">
+  <meta name="description" content="买房底气测算：免费开源的纯本地房贷与家庭现金流底气测算工具。选人设调家底、测 0–100 买房底气值与 MBTI 买房人格、砸黑天鹅/上回血 Buff、反推安全总价、生成高清鉴定海报。">
+  <meta property="og:title" content="买房底气测算 · 测测你的买房底气值与 MBTI 人格">
+  <meta property="og:description" content="选人设调家底，3 秒测出 0–100 买房底气分、毒舌诊断、36 个月现金生存血条，纯本地零上传。">
+  <meta property="og:image" content="og.png">
+  <title>买房底气测算 · 测测你的买房底气值</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261212">
+  <link rel="stylesheet" href="styles.css?v=20261212b">
 </head>
 <body>
-  <!-- iOS Modal Depth Wrapper -->
-  <div id="appViewport" class="app-viewport">
-    <header class="glass-nav">
-      <div class="nav-inner">
-        <a class="brand" href="#top">
-          <span class="brand-icon" aria-hidden="true">⌂</span>
-          <span>房贷现金流计算器</span>
-        </a>
-        <nav class="nav-links">
-          <a href="#mortgage">月供测算</a>
-          <a href="#stress">压力测试</a>
-          <a href="#ai-skill">AI 深度问诊</a>
-          <a href="https://github.com/bxfzzti/home" target="_blank" rel="noreferrer">GitHub ↗</a>
-        </nav>
-        <button id="resetBtn" class="nav-reset pressable" type="button">恢复示例 ↺</button>
+  <div id="pageRoot" class="page-root">
+    <!-- =========================================================
+         STAGE 1: LOBBY · 选角色 / 建我的人设大厅
+         ========================================================= -->
+    <section id="stageLobby" class="stage-view">
+      <header class="step-strip">
+        <div class="step-strip-inner">
+          <span class="step-pill is-now">① 选人设</span>
+          <span class="step-arrow">→</span>
+          <span class="step-pill">② 调家底</span>
+          <span class="step-arrow">→</span>
+          <span class="step-pill">③ 看底气</span>
+          <a class="gh-pill" href="https://github.com/bxfzzti/home" target="_blank" rel="noreferrer" aria-label="GitHub 开源仓库">GitHub ↗</a>
+        </div>
+      </header>
+
+      <main class="container">
+        <div class="pop-card lobby-hero">
+          <span class="eyebrow-tag">买房底气测算 · 潮玩 MBTI 版</span>
+          <h1 class="lobby-title">先选一个最像你的买房人设</h1>
+          <p class="lobby-sub">点开预设直接微调家底，或花 15 秒建一个你自己的专属存档，立刻测出 0–100 买房底气值。</p>
+        </div>
+
+        <!-- USER'S SAVED CUSTOM PERSONAS -->
+        <section id="savedPersonasSection" class="section-block" hidden>
+          <div class="row-between align-center">
+            <h2 id="savedPersonasTitle" class="sec-title">⭐ 我的人设存档（0）</h2>
+            <span class="sec-hint">点卡片改数，点右侧直接看分</span>
+          </div>
+          <div id="savedPersonasList" class="saved-list"></div>
+        </section>
+
+        <!-- 2x3 PRESET + CREATE PERSONA WALL -->
+        <section class="section-block">
+          <div class="row-between align-center">
+            <h2 class="sec-title">🎭 选一个角色开局</h2>
+            <span class="sec-hint">选完可任意改数字</span>
+          </div>
+          <div id="lobbyGrid" class="lobby-grid"></div>
+        </section>
+
+        <footer class="footer">
+          买房底气测算 · 纯本地精算不上传家庭隐私 · 不构成购房或信贷承诺
+        </footer>
+      </main>
+    </section>
+
+    <!-- =========================================================
+         STAGE 2: SETUP · 核对/微调该人设的真实家底
+         ========================================================= -->
+    <section id="stageSetup" class="stage-view" hidden>
+      <header class="nav-bar">
+        <div class="nav-bar-inner">
+          <button id="btnBackToLobby" type="button" class="nav-back">← 换人设</button>
+          <div class="nav-steps">
+            <span class="nav-step-txt">① 选人设</span>
+            <span class="nav-step-arrow">›</span>
+            <span class="nav-step-txt is-now">② 调家底</span>
+            <span class="nav-step-arrow">›</span>
+            <span class="nav-step-txt">③ 看底气</span>
+          </div>
+          <span class="nav-placeholder"></span>
+        </div>
+      </header>
+
+      <main class="container">
+        <div id="setupErrorBanner" class="error-banner" role="alert" hidden></div>
+
+        <!-- ACTIVE PERSONA BANNER -->
+        <div class="pop-card persona-banner">
+          <div class="row-between align-center">
+            <div class="persona-banner-left">
+              <span id="setupPersonaEmoji" class="pb-emoji">🏠</span>
+              <div class="pb-meta">
+                <div id="setupPersonaName" class="pb-name">我的买房人设</div>
+                <div id="setupPersonaVibe" class="pb-vibe">微调以下数字，测出你的真实买房底气</div>
+              </div>
+            </div>
+            <button id="btnToggleEditName" type="button" class="mini-pop-btn is-cream">改名</button>
+          </div>
+
+          <div id="nameEditor" class="name-editor" hidden>
+            <input
+              id="inPersonaName"
+              type="text"
+              class="pop-input"
+              maxlength="24"
+              placeholder="给人设起个名字，如「杭州首套300万」"
+            >
+            <div id="emojiRow" class="emoji-row"></div>
+          </div>
+        </div>
+
+        <!-- CARD 1: HOUSE PRICE & DOWN PAYMENT -->
+        <div class="pop-card setup-card">
+          <div class="row-between align-center gap-8">
+            <h2 class="deck-title">1. 想买多贵的房？</h2>
+            <button id="btnToggleBudgetHelper" type="button" class="mini-pop-btn is-violet">✨ 帮我反推能买多贵</button>
+          </div>
+
+          <!-- EMBEDDED REVERSE BUDGET HELPER -->
+          <div id="budgetInline" class="budget-inline" hidden>
+            <div id="budgetInlineLbl" class="budget-inline-lbl"></div>
+            <div id="budgetInlineFeasible" class="budget-inline-main">
+              <div>
+                <div id="budgetInlineNum" class="budget-inline-num">安全上限约 300 万</div>
+                <div id="budgetInlineSub" class="budget-inline-sub"></div>
+              </div>
+              <button id="btnApplyBudget" type="button" class="mini-pop-btn is-lime nowrap">一键填入</button>
+            </div>
+            <div id="budgetInlineInfeasible" class="budget-inline-sub" hidden>
+              当前现金留足底线后暂不足 15% 最低首付，可先在下方补高现金或调低底线。
+            </div>
+          </div>
+
+          <div class="setup-field">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inPrice">房屋总价</label>
+                <span id="loanWanHint" class="field-sub-hint">预计贷款 200 万</span>
+              </div>
+              <div class="inline-stepper">
+                <button type="button" class="step-sm" data-step-field="price" data-step-delta="-20">−20</button>
+                <div class="inline-input-box">
+                  <input id="inPrice" class="inline-num-input" type="number" inputmode="decimal" step="5" min="0" placeholder="输入">
+                  <span class="inline-unit">万</span>
+                </div>
+                <button type="button" class="step-sm" data-step-field="price" data-step-delta="20">+20</button>
+              </div>
+            </div>
+            <div id="pricePresetWrap" class="chip-wrap"></div>
+          </div>
+
+          <div class="setup-field has-top">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inDown">首付金额</label>
+                <span id="downPctHint" class="field-sub-hint">占总价 33%</span>
+              </div>
+              <div class="inline-stepper">
+                <button type="button" class="step-sm" data-step-field="down" data-step-delta="-5">−5</button>
+                <div class="inline-input-box">
+                  <input id="inDown" class="inline-num-input" type="number" inputmode="decimal" step="5" min="0" placeholder="输入">
+                  <span class="inline-unit">万</span>
+                </div>
+                <button type="button" class="step-sm" data-step-field="down" data-step-delta="5">+5</button>
+              </div>
+            </div>
+            <div id="downRatioWrap" class="chip-wrap"></div>
+            <div id="downBelowMinHint" class="inline-warn-hint" hidden></div>
+          </div>
+        </div>
+
+        <!-- CARD 2: CASH & EXTRA -->
+        <div class="pop-card setup-card">
+          <h2 class="deck-title">2. 手头有多少子弹？</h2>
+
+          <div class="setup-field">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inCash">手头可用现金</label>
+                <span class="field-sub-hint">含首付 + 活期存款</span>
+              </div>
+              <div class="inline-input-box">
+                <input id="inCash" class="inline-num-input" type="number" inputmode="decimal" step="5" min="0" placeholder="输入">
+                <span class="inline-unit">万</span>
+              </div>
+            </div>
+            <div id="cashPresetWrap" class="chip-wrap"></div>
+          </div>
+
+          <div class="setup-field has-top">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inExtra">税费 + 装修预算</label>
+                <span class="field-sub-hint">契税/中介/家具，毛坯可多留</span>
+              </div>
+              <div class="inline-input-box">
+                <input id="inExtra" class="inline-num-input" type="number" inputmode="decimal" step="1" min="0" placeholder="0">
+                <span class="inline-unit">万</span>
+              </div>
+            </div>
+            <div id="extraPresetWrap" class="chip-wrap"></div>
+          </div>
+        </div>
+
+        <!-- CARD 3: INCOME & EARNER MODE -->
+        <div class="pop-card setup-card">
+          <div class="row-between align-center gap-8">
+            <h2 class="deck-title">3. 家里每月赚多少？</h2>
+            <div class="earner-toggle">
+              <button id="btnEarnerSingle" type="button" class="earner-btn" data-dual="0">单人独扛</button>
+              <button id="btnEarnerDual" type="button" class="earner-btn on" data-dual="1">双人合扛</button>
+            </div>
+          </div>
+
+          <div class="setup-field">
+            <div class="row-between align-center gap-8">
+              <label class="field-lbl" for="inTotalIncome">全家税后月薪</label>
+              <div class="inline-input-box">
+                <input id="inTotalIncome" class="inline-num-input" type="number" inputmode="decimal" step="0.1" min="0" placeholder="输入">
+                <span class="inline-unit">万/月</span>
+              </div>
+            </div>
+            <div id="incomePresetWrap" class="chip-wrap"></div>
+          </div>
+
+          <div class="setup-field has-top">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inFundOffsetYuan">每月公积金冲还贷</label>
+                <span class="field-sub-hint">双边合计，可手填或按月薪选档</span>
+              </div>
+              <div class="inline-input-box">
+                <input id="inFundOffsetYuan" class="inline-num-input is-wide" type="number" inputmode="numeric" step="100" min="0" placeholder="0">
+                <span class="inline-unit">元/月</span>
+              </div>
+            </div>
+            <div id="fundOffsetGrid" class="fund-chip-grid"></div>
+          </div>
+        </div>
+
+        <!-- CARD 4: EXPENSES & EMERGENCY RESERVE -->
+        <div class="pop-card setup-card">
+          <h2 class="deck-title">4. 日常花销与救命底线</h2>
+
+          <div class="setup-field">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inTotalExpenses">每月日常开销</label>
+                <span class="field-sub-hint">不含房贷，记得扣掉原房租</span>
+              </div>
+              <div class="inline-input-box">
+                <input id="inTotalExpenses" class="inline-num-input" type="number" inputmode="decimal" step="0.1" min="0" placeholder="输入">
+                <span class="inline-unit">万/月</span>
+              </div>
+            </div>
+            <div id="expensePresetWrap" class="chip-wrap"></div>
+          </div>
+
+          <div class="setup-field has-top">
+            <div class="row-between align-center gap-8">
+              <div class="field-meta">
+                <label class="field-lbl" for="inReserve">应急救命钱底线</label>
+                <span class="field-sub-hint">买完手里至少留下的现金</span>
+              </div>
+              <div class="inline-input-box">
+                <input id="inReserve" class="inline-num-input" type="number" inputmode="decimal" step="5" min="0" placeholder="20">
+                <span class="inline-unit">万</span>
+              </div>
+            </div>
+            <div class="row-between align-center gap-8 mt-8">
+              <div id="reservePresetWrap" class="chip-wrap"></div>
+              <button id="btnLockReserve" type="button" class="mini-pop-btn is-cream nowrap">护底线</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 5: COLLAPSIBLE ADVANCED SETTINGS -->
+        <div class="pop-card setup-card">
+          <div id="btnToggleAdvanced" class="row-between align-center clickable" role="button" tabindex="0" aria-expanded="false">
+            <div class="field-meta">
+              <div class="deck-title">⚙️ 进阶：利率 / 组合贷 / 精确拆分</div>
+              <div id="advSummaryText" class="deck-sub">组合贷 · 30年</div>
+            </div>
+            <span id="advToggleBadge" class="mini-pop-btn is-cream">展开</span>
+          </div>
+
+          <div id="advancedDrawer" class="custom-drawer" hidden>
+            <div class="grid-3">
+              <label class="input-box">
+                <span class="input-label">年限（年）</span>
+                <input id="inYears" class="pop-input" type="number" inputmode="numeric" step="1" min="1" max="50">
+              </label>
+              <label id="bankRateBox" class="input-box">
+                <span class="input-label">商贷利率%</span>
+                <input id="inBankRate" class="pop-input" type="number" inputmode="decimal" step="0.05" min="0" max="30">
+              </label>
+              <label id="fundRateBox" class="input-box">
+                <span class="input-label">公积金利率%</span>
+                <input id="inFundRate" class="pop-input" type="number" inputmode="decimal" step="0.05" min="0" max="30">
+              </label>
+            </div>
+            <div id="loanOptionsWrap" class="chip-wrap mt-12"></div>
+            <div class="grid-2 mt-12">
+              <label id="fundQuotaBox" class="input-box">
+                <span class="input-label">公积金贷款额度（万）</span>
+                <input id="inFund" class="pop-input" type="number" inputmode="decimal" step="5" min="0">
+              </label>
+              <label class="input-box">
+                <span class="input-label">主收入（万/月）</span>
+                <input id="inPrimaryInc" class="pop-input" type="number" inputmode="decimal" step="0.1" min="0">
+              </label>
+              <label class="input-box">
+                <span class="input-label">伴侣收入（万/月）</span>
+                <input id="inSpouseInc" class="pop-input" type="number" inputmode="decimal" step="0.1" min="0">
+              </label>
+              <label class="input-box">
+                <span class="input-label">刚性支出（万/月）</span>
+                <input id="inMandatory" class="pop-input" type="number" inputmode="decimal" step="0.1" min="0">
+              </label>
+              <label class="input-box">
+                <span class="input-label">浮动支出（万/月）</span>
+                <input id="inFlex" class="pop-input" type="number" inputmode="decimal" step="0.1" min="0">
+              </label>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- FIXED STICKY BOTTOM LAUNCH BAR -->
+      <div class="bottom-cta-bar">
+        <div class="bottom-cta-inner">
+          <button id="btnSaveSetupPersona" type="button" class="pop-btn btn-cream save-slot-btn">💾 存档案</button>
+          <button id="btnStartMeasure" type="button" class="pop-btn btn-lime launch-btn">
+            <span id="launchBtnTxt" class="launch-btn-txt">🔥 测算【我的方案】的底气 →</span>
+          </button>
+        </div>
       </div>
-      <div class="nav-edge-fade" aria-hidden="true"></div>
-    </header>
+    </section>
 
-    <main id="top" class="page-stage">
-      <div class="container">
-        <section class="hero-compact">
-          <p class="hero-badge"><span class="badge-dot"></span>免费 · 开源 · 纯本地计算</p>
-          <h1 class="hero-title">房贷<span class="grad-text">现金流</span>计算器</h1>
-          <p class="hero-sub">先算清每月还多少，再测清买房后手里留多少钱、遇到变故能撑多久。</p>
-
-          <!-- TOP SLIDING SEGMENTED CONTROL (Tab 1: Budget | Tab 2: Stress) -->
-          <div id="modeSwitch" class="mode-switch" role="tablist" aria-label="测算模式">
-            <button id="tabBudgetMode" type="button" role="tab" aria-selected="true" class="mode-btn active">还没定房 · 算预算</button>
-            <button id="tabStressMode" type="button" role="tab" aria-selected="false" class="mode-btn">已看中房子 · 测压力</button>
+    <!-- =========================================================
+         STAGE 3: ARENA · 游戏化底气结果舞台
+         ========================================================= -->
+    <section id="stageArena" class="stage-view" hidden>
+      <!-- STICKY ARENA HUD -->
+      <header class="hud-bar">
+        <div class="hud-bar-inner">
+          <button id="btnGoSetup" type="button" class="hud-btn is-cream-btn">← 改家底</button>
+          <div class="hud-center">
+            <div id="hudScorePill" class="hud-score-pill tone-yellow">
+              <span id="hudScoreNum" class="hud-score-num">0</span>
+              <span class="hud-score-sub">分</span>
+            </div>
+            <span id="hudMbti" class="hud-mbti">----</span>
           </div>
-        </section>
+          <button id="btnArenaGoLobby" type="button" class="hud-btn is-dark">🎭 换人设</button>
+        </div>
+      </header>
 
-        <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+      <main class="container">
+        <!-- SHARED BANNER -->
+        <div id="sharedBanner" class="shared-banner" hidden>
+          <span class="shared-text">🎯 正在围观好友发来的买房底气战局</span>
+          <button id="btnSharedOwn" type="button" class="shared-link">测我自己的 →</button>
+        </div>
 
-        <!-- MODE 2: REVERSE BUDGET GUIDE (3 inputs -> safe max price) -->
-        <section id="budgetSection" class="dark-card">
-          <div class="row-between align-start">
-            <div class="min-w-0">
-              <h2 class="section-h2">反推我最高能买多少钱的房</h2>
-              <p class="section-sub">填 3 个数，同时满足 15% 最低首付 + 留足底线 + 月供不超收入 35%</p>
-            </div>
-            <span class="live-tag nowrap">反推预算</span>
-          </div>
-
-          <div class="budget-hero">
-            <div class="muted-label">建议看房总价上限（按当前利率与底线）</div>
-            <div class="hero-number-row">
-              <span id="budgetMaxPrice" class="hero-number">300</span>
-              <span class="hero-unit">万</span>
-            </div>
-            <div class="budget-meta-grid">
-              <div class="budget-meta-item">
-                <span class="small-muted">建议首付区间</span>
-                <strong id="budgetDownRange">45 万（15%）— 104 万</strong>
-              </div>
-              <div class="budget-meta-item">
-                <span class="small-muted">建议月供上限（收入35%）</span>
-                <strong id="budgetMonthlyCap">8,750 元 / 月</strong>
-              </div>
-            </div>
+        <!-- HERO CONFIDENCE IDENTITY CARD -->
+        <div id="heroCard" class="pop-card hero-card tone-yellow">
+          <div class="hero-persona-bar">
+            <span id="heroPersonaPill" class="hero-persona-pill">🏠 买房人设</span>
+            <span id="heroPlanPill" class="hero-plan-pill">300万 · 首付100万 · 月薪2.5万</span>
           </div>
 
-          <div class="grid-2-core">
-            <label class="input-box">
-              <span>手头可用现金</span>
-              <div class="input-wrap">
-                <input id="bgCash" type="number" inputmode="decimal" step="5" min="0" value="150" class="clean-input">
-                <em class="suffix">万</em>
-              </div>
-            </label>
-            <label class="input-box">
-              <span>税费 + 装修预算</span>
-              <div class="input-wrap">
-                <input id="bgExtra" type="number" inputmode="decimal" step="1" min="0" value="26" placeholder="含契税/中介/装修，可填 0" class="clean-input">
-                <em class="suffix">万</em>
-              </div>
-            </label>
-            <label class="input-box">
-              <span>全家月收入（税后）</span>
-              <div class="input-wrap">
-                <input id="bgIncome" type="number" inputmode="decimal" step="0.1" min="0" value="2.5" class="clean-input">
-                <em class="suffix">万</em>
-              </div>
-            </label>
-            <label class="input-box">
-              <span>每月日常开销</span>
-              <div class="input-wrap">
-                <input id="bgExpenses" type="number" inputmode="decimal" step="0.1" min="0" value="1" class="clean-input">
-                <em class="suffix">万</em>
-              </div>
-            </label>
+          <div class="hero-top-row">
+            <div class="mbti-sticker">
+              <span id="heroMbtiCode" class="mbti-code">----</span>
+              <span class="mbti-dot">·</span>
+              <span id="heroMbtiName" class="mbti-name">鉴定中</span>
+            </div>
+            <span id="heroGradeSticker" class="grade-sticker"></span>
           </div>
 
-          <div class="budget-chips-panel">
-            <div class="chip-line">
-              <span class="small-muted nowrap">想留应急底线：</span>
-              <button type="button" data-bg-reserve="10" class="bg-reserve-btn m-chip pressable nowrap">10 万</button>
-              <button type="button" data-bg-reserve="20" class="bg-reserve-btn m-chip pressable nowrap active">20 万</button>
-              <button type="button" data-bg-reserve="30" class="bg-reserve-btn m-chip pressable nowrap">30 万</button>
-              <button type="button" data-bg-reserve="50" class="bg-reserve-btn m-chip pressable nowrap">50 万</button>
+          <div class="score-stage">
+            <div class="score-main">
+              <span id="heroScoreGiant" class="score-giant">0</span>
+              <div class="score-right-col">
+                <span class="score-slash">/ 100</span>
+                <span id="heroTierTitle" class="score-tier-title"></span>
+              </div>
+            </div>
+            <span id="heroDeltaPill" class="delta-pill" hidden></span>
+          </div>
+
+          <div id="hpBar" class="hp-bar"></div>
+          <div class="mbti-axes-line">
+            <span id="heroMbtiTag" class="axes-tag"></span>
+            <span id="heroSafeMaxTag" class="axes-tag">安全上限 ≈ --万</span>
+          </div>
+
+          <div class="roast-bubble">
+            <div class="roast-head">
+              <span class="roast-tag">毒舌诊断</span>
+              <span id="roastShockCnt" class="roast-shock-cnt">当前顺风局</span>
+            </div>
+            <p id="roastBody" class="roast-body"></p>
+            <p id="roastRx" class="roast-rx"></p>
+          </div>
+
+          <div class="hero-kpi-row">
+            <div class="hero-kpi">
+              <span id="kpiPmtLbl" class="hero-kpi-lbl">每月还款</span>
+              <span id="kpiPmtVal" class="hero-kpi-val">¥0</span>
+              <span id="kpiPmtSub" class="hero-kpi-sub"></span>
+            </div>
+            <div class="hero-kpi">
+              <span class="hero-kpi-lbl">买完手里剩</span>
+              <span id="kpiRemainVal" class="hero-kpi-val">0 万</span>
+              <span id="kpiRemainSub" class="hero-kpi-sub">底线 20万</span>
+            </div>
+            <div class="hero-kpi">
+              <span class="hero-kpi-lbl">断收能硬撑</span>
+              <span id="kpiRunwayVal" class="hero-kpi-val">0 个月</span>
+              <span class="hero-kpi-sub">仅付月供+刚性</span>
             </div>
           </div>
 
-          <button id="applyBudgetBtn" type="button" class="btn-blue full-btn pressable">用 300 万切入详细压力测算 →</button>
-        </section>
+          <div class="hero-cta-row">
+            <button id="btnHeroBlindBox" type="button" class="pop-btn btn-violet flex-2">🎲 抽命运盲盒</button>
+            <button id="btnHeroReset" type="button" class="pop-btn btn-cream reset-arena-btn" hidden>↺ 还原</button>
+            <button id="btnHeroSave" type="button" class="pop-btn btn-cream flex-1">💾 存档案</button>
+          </div>
+        </div>
 
-        <!-- MODE 1: MAIN PATH (HOUSE + STRESS TEST) -->
-        <div id="mainModeWrap" class="mode-stack" hidden>
-          <!-- MODULE 1: CLEAN MONTHLY PAYMENT -->
-          <section id="mortgage" class="dark-card">
-            <div id="heroMonthlyAnchor" class="card-block">
-              <div class="row-between wrap-gap">
-                <span id="payLabel" class="muted-label">每月还款 · 等额本息 · 30年</span>
-                <div class="head-right-actions">
-                  <button id="openCompareBtn" type="button" class="compare-view-btn pressable nowrap" hidden>对比 (0)</button>
-                  <button id="saveCompareBtn" type="button" class="compare-save-btn pressable nowrap">+ 暂存对比 (0/3)</button>
-                </div>
-              </div>
-              <div class="hero-number-row">
-                <span id="heroMonthly" class="hero-number">8,327</span>
-                <span class="hero-unit">元 / 月</span>
-              </div>
-              <p id="heroSub" class="hero-desc">贷款 200 万（商贷 120万 + 公积金 80万）· 换等额本金首月 10,389 元</p>
+        <!-- LIVE EVENT REACTION TICKER -->
+        <div id="eventTicker" class="ticker-bar" hidden>
+          <span id="eventTickerText" class="ticker-text"></span>
+        </div>
 
-              <div class="ratio-block">
-                <div class="row-between small-muted">
-                  <span id="lblLoan">贷款本金 200 万</span>
-                  <span id="lblInterest">全期利息 99.8 万</span>
-                </div>
-                <div class="progress-track">
-                  <div id="barP" class="bar-principal" style="width:67%"></div>
-                  <div id="barI" class="bar-interest" style="width:33%"></div>
-                </div>
-                <p id="fiveYearTruth" class="five-year-truth">若 5 年后换房卖房，届时仍欠银行约 177.2 万（前 5 年仅还本金 22.8 万）</p>
-              </div>
+        <!-- PLAY ZONE 1: BLACK SWAN DEBUFFS -->
+        <div class="pop-card deck-card">
+          <div class="row-between align-center gap-8">
+            <div>
+              <h2 class="deck-title">💥 砸一砸：叠加人生黑天鹅</h2>
+              <p class="deck-sub">点亮卡牌给你的方案上强度，看底气掉多少</p>
             </div>
-
-            <!-- HOLD-TO-ACCELERATE STEPPERS -->
-            <div class="stepper-grid">
-              <div class="stepper-card">
-                <div class="row-between">
-                  <label for="numPrice" class="field-title">房屋总价</label>
-                  <span id="loanSync" class="small-muted">贷款 <strong class="text-white">200 万</strong></span>
-                </div>
-                <div class="stepper-control">
-                  <button type="button" data-step-field="price" data-step-delta="-10" class="step-btn pressable" aria-label="总价减10万">−10</button>
-                  <div class="step-input-wrap">
-                    <input id="numPrice" type="number" inputmode="decimal" step="5" min="10" max="5000" value="300" class="step-input">
-                    <span class="unit-muted">万</span>
-                  </div>
-                  <button type="button" data-step-field="price" data-step-delta="10" class="step-btn pressable" aria-label="总价加10万">+10</button>
-                </div>
-                <div class="chip-row">
-                  <button type="button" data-price-preset="150" class="price-preset-btn m-chip pressable">150万</button>
-                  <button type="button" data-price-preset="250" class="price-preset-btn m-chip pressable">250万</button>
-                  <button type="button" data-price-preset="300" class="price-preset-btn m-chip pressable active">300万</button>
-                  <button type="button" data-price-preset="500" class="price-preset-btn m-chip pressable">500万</button>
-                </div>
-              </div>
-
-              <div class="stepper-card">
-                <div class="row-between">
-                  <label for="numDown" class="field-title">首付金额</label>
-                  <span id="downPctText" class="accent-pct nowrap">首付 33%</span>
-                </div>
-                <div class="stepper-control">
-                  <button type="button" data-step-field="down" data-step-delta="-5" class="step-btn pressable" aria-label="首付减5万">−5</button>
-                  <div class="step-input-wrap">
-                    <input id="numDown" type="number" inputmode="decimal" step="5" min="0" max="5000" value="100" class="step-input">
-                    <span class="unit-muted">万</span>
-                  </div>
-                  <button type="button" data-step-field="down" data-step-delta="5" class="step-btn pressable" aria-label="首付加5万">+5</button>
-                </div>
-                <div class="chip-row">
-                  <button type="button" data-ratio="0.15" class="ratio-btn m-chip pressable">15%</button>
-                  <button type="button" data-ratio="0.20" class="ratio-btn m-chip pressable">20%</button>
-                  <button type="button" data-ratio="0.30" class="ratio-btn m-chip pressable">30%</button>
-                  <button type="button" data-ratio="0.40" class="ratio-btn m-chip pressable">40%</button>
-                </div>
-              </div>
+            <div class="deck-mini-ops">
+              <button id="btnDeckBlindBox" type="button" class="mini-pop-btn is-violet">🎲 盲盒</button>
+              <button id="btnClearSwans" type="button" class="mini-pop-btn is-cream" hidden>🧹 清雷</button>
             </div>
+          </div>
+          <div id="blackSwanGrid" class="card-grid-2"></div>
+          <div id="collisionAlert" class="collision-alert" hidden></div>
+        </div>
 
-            <!-- 1-LINE BOTTOM SHEET TRIGGER: LOAN PLAN -->
-            <button id="openLoanSheetBtn" type="button" class="sheet-trigger-bar pressable" aria-haspopup="dialog" aria-controls="sheetLoanPlan">
-              <span id="loanPlanSummaryText" class="summary-text">组合贷 · 30年 · 商3.1% / 公2.6% · 等额本息</span>
-              <span class="summary-caret nowrap">修改利率/年限 ›</span>
-            </button>
-          </section>
-
-          <!-- RESULT-LED BRIDGE CUE -->
-          <a href="#stress" class="bridge-strip pressable">
-            <div class="bridge-left">
-              <span id="bridgeDot" class="status-dot is-safe"></span>
-              <div class="bridge-text">
-                <div class="bridge-title">测一测家庭现金流抗压能力</div>
-                <div id="bridgeResult" class="bridge-sub">买完手里还剩 24 万 · 没收入能撑 15.7个月 · 风险可控</div>
-              </div>
+        <!-- PLAY ZONE 2: RESCUE BUFF DECK -->
+        <div class="pop-card deck-card is-buff-deck">
+          <div class="row-between align-center gap-8">
+            <div>
+              <h2 class="deck-title">🛡️ 救一救：给方案上回血 Buff</h2>
+              <p class="deck-sub">被砸破防了？点几张神卡看看怎么把底气救回来</p>
             </div>
-            <span class="bridge-arrow" aria-hidden="true">↓</span>
-          </a>
-
-          <!-- MODULE 2: CASHFLOW & STRESS TEST -->
-          <section id="stress" class="dark-card">
-            <div class="row-between align-start">
-              <div class="min-w-0">
-                <h2 class="section-h2">家庭现金流压力测试</h2>
-                <p class="section-sub">先填 4 个核心数字看结论，需要精细拆分点下方「精确拆分」</p>
-              </div>
-              <span id="verdictPill" class="risk-pill is-safe nowrap">风险可控</span>
+            <div class="deck-mini-ops">
+              <button id="btnBuffReset" type="button" class="mini-pop-btn is-cream" hidden>↺ 还原</button>
             </div>
+          </div>
+          <div id="buffGrid" class="card-grid-2"></div>
+          <div id="alignPopBar" class="align-pop-bar" hidden>
+            <span id="alignPopMsg" class="align-pop-msg"></span>
+            <button id="btnAlignDown" type="button" class="mini-pop-btn is-lime nowrap"></button>
+          </div>
+        </div>
 
-            <!-- 4 CORE FAMILY INPUTS (Clean 2x2 grid) -->
-            <div class="grid-2-core">
+        <!-- 4-DIMENSION BREAKDOWN -->
+        <div class="pop-card meters-card">
+          <div class="row-between align-center gap-8">
+            <h2 class="deck-title">📊 四维底气拆解</h2>
+            <span class="deck-sub">哪项扣分最多一目了然</span>
+          </div>
+          <div id="meterList" class="meter-list"></div>
+          <div id="capReasonBox" class="cap-reason-box" hidden></div>
+        </div>
+
+        <!-- 36-MONTH SURVIVAL CURVE + 5-YEAR TRUTH -->
+        <div class="pop-card chart-card">
+          <div class="row-between align-center gap-8">
+            <div>
+              <h2 class="deck-title">📈 36 个月现金生存血条</h2>
+              <p class="deck-sub">虚线=救命底线 · 红点=破防月份 · 拖动图表查逐月余钱</p>
+            </div>
+          </div>
+          <div id="chartScrubBar" class="chart-scrub-bar">
+            <span id="scrubMonth" class="scrub-month">买后第 36 月</span>
+            <span class="scrub-item"><i class="s-dot c0"></i><strong id="scrubV0">--</strong></span>
+            <span class="scrub-item"><i class="s-dot c1"></i><strong id="scrubV1">--</strong></span>
+            <span class="scrub-item"><i class="s-dot c2"></i><strong id="scrubV2">--</strong></span>
+          </div>
+          <canvas id="cashChart" class="cash-canvas"></canvas>
+          <div id="verdictList" class="verdict-list"></div>
+          <div id="fiveYearBox" class="five-year-box"></div>
+        </div>
+
+        <!-- PK ARENA -->
+        <div class="pop-card pk-card">
+          <div class="row-between align-center gap-8">
+            <div>
+              <h2 class="deck-title">⚔️ 房源底气 PK 擂台</h2>
+              <p class="deck-sub">存最多 3 套方案，按底气分直接 PK</p>
+            </div>
+            <div class="deck-mini-ops">
+              <button id="btnSaveCompare" type="button" class="mini-pop-btn is-lime">+ 存进擂台</button>
+              <button id="btnClearCompare" type="button" class="mini-pop-btn is-cream" hidden>清空</button>
+            </div>
+          </div>
+          <div id="pkEmpty" class="pk-empty">
+            调出两套不同总价或首付的方案点「+ 存进擂台」，就能直接横向对比哪套底气更稳！
+          </div>
+          <div id="pkList" class="pk-list" hidden></div>
+        </div>
+
+        <!-- SHARE, POSTER & AI DEEP PROMPT -->
+        <div class="pop-card share-card">
+          <h2 class="deck-title">📣 晒出你的买房底气卡</h2>
+          <p class="deck-sub">生成高清鉴定海报下载保存，或复制战局链接发给伴侣继续测同款</p>
+          <div class="share-btn-grid">
+            <button id="btnGeneratePoster" type="button" class="pop-btn btn-lime">🖼️ 生成鉴定海报</button>
+            <button id="btnShareLink" type="button" class="pop-btn btn-violet">🔗 转发考考伴侣</button>
+          </div>
+          <div class="share-sub-row">
+            <button id="btnCopySummary" type="button" class="mini-pop-btn is-cream flex-1 center-txt">📋 复制战报</button>
+            <button id="btnToggleAiDrawer" type="button" class="mini-pop-btn is-cream flex-1 center-txt">🤖 带数据问 AI</button>
+          </div>
+
+          <div id="aiInlineDrawer" class="ai-inline-drawer" hidden>
+            <p class="deck-sub">需要做卖旧买新、学区或 3–10 年推演？可补填两项后一键复制提示词给 AI 助手：</p>
+            <div class="grid-2 mt-12">
               <label class="input-box">
-                <span>手头可用现金</span>
-                <div class="input-wrap">
-                  <input id="inCash" type="number" inputmode="decimal" step="5" min="0" value="150" class="clean-input">
-                  <em class="suffix">万</em>
-                </div>
+                <span class="input-label">现租房月租（元/选填）</span>
+                <input id="inCurrentRent" class="pop-input" type="number" inputmode="numeric" placeholder="如 5000">
               </label>
-
               <label class="input-box">
-                <span>税费 + 装修预算</span>
-                <div class="input-wrap">
-                  <input id="inExtra" type="number" inputmode="decimal" step="1" min="0" value="26" placeholder="含契税/中介/装修，可填 0" class="clean-input">
-                  <em class="suffix">万</em>
-                </div>
+                <span class="input-label">年终奖（万/选填）</span>
+                <input id="inAnnualBonus" class="pop-input" type="number" inputmode="decimal" step="0.5" placeholder="如 10">
               </label>
-
-              <div class="input-box">
-                <span class="row-between">
-                  <label for="inTotalIncome">全家月收入</label>
-                  <button type="button" data-help="income" class="help-dot pressable" aria-label="月收入口径说明" aria-expanded="false">?</button>
-                </span>
-                <div class="input-wrap">
-                  <input id="inTotalIncome" type="number" inputmode="decimal" step="0.1" min="0" value="2.5" class="clean-input">
-                  <em class="suffix">万</em>
-                </div>
-              </div>
-
-              <div class="input-box">
-                <span class="row-between">
-                  <label for="inTotalExpenses">每月日常开销</label>
-                  <button type="button" data-help="expenses" class="help-dot pressable" aria-label="月开销口径说明" aria-expanded="false">?</button>
-                </span>
-                <div class="input-wrap">
-                  <input id="inTotalExpenses" type="number" inputmode="decimal" step="0.1" min="0" value="1" class="clean-input">
-                  <em class="suffix">万</em>
-                </div>
-              </div>
             </div>
-
-            <!-- EMERGENCY RESERVE BAR (Full-width, zero orphan grid slot) -->
-            <div class="reserve-bar">
-              <div class="row-between">
-                <label for="inReserve" class="field-title nowrap">想留应急底线</label>
-                <button id="lockReserveBtn" type="button" class="mini-tag-btn pressable nowrap">联动首付：关</button>
-              </div>
-              <div class="reserve-bar-row">
-                <div class="stepper-mini reserve-stepper">
-                  <button type="button" data-step-field="reserve" data-step-delta="-5" class="step-mini-btn pressable" aria-label="底线减5万">−</button>
-                  <div class="step-mini-input-wrap">
-                    <input id="inReserve" type="number" inputmode="decimal" step="5" min="0" value="20" class="clean-input center-input">
-                    <em class="suffix">万</em>
-                  </div>
-                  <button type="button" data-step-field="reserve" data-step-delta="5" class="step-mini-btn pressable" aria-label="底线加5万">+</button>
-                </div>
-                <div class="chip-row">
-                  <button type="button" data-reserve-preset="10" class="reserve-preset-btn m-chip pressable nowrap">10万</button>
-                  <button type="button" data-reserve-preset="20" class="reserve-preset-btn m-chip pressable nowrap active">20万</button>
-                  <button type="button" data-reserve-preset="30" class="reserve-preset-btn m-chip pressable nowrap">30万</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 1-LINE BOTTOM SHEET TRIGGER: ADVANCED SPLIT -->
-            <button id="openSplitSheetBtn" type="button" class="sheet-trigger-bar pressable" aria-haspopup="dialog" aria-controls="sheetSplit">
-              <span id="splitSummaryText" class="summary-text">精确拆分 · 主1.6+伴侣0.9万 · 公积金冲贷0万 · 固定0.7+浮动0.3万</span>
-              <span class="summary-caret nowrap">精确拆分 ›</span>
+            <button id="btnCopyAiPrompt" type="button" class="pop-btn btn-violet full-btn mt-12">
+              复制完整数据 + AI 深度问诊提示词
             </button>
-
-            <!-- RESERVE SAFETY & BUDGET HINTS -->
-            <div class="sub-panel compact-panel">
-              <div id="maxDownHint" class="small-muted">按此底线，最多可掏首付 104 万（现金 150 − 税装 26 − 底线 20）</div>
-              <div id="safeBudgetHint" class="budget-hint">安全看房总价上限：约 300 万</div>
-              <div id="alignDownBanner" class="align-banner" hidden>
-                <span id="alignDownMsg">当前首付超出安全上限</span>
-                <button id="alignDownBtn" type="button" class="align-btn pressable nowrap">一键调低首付</button>
-              </div>
-            </div>
-
-            <!-- 4 PLAIN-CHINESE METRICS -->
-            <div class="kpi-grid">
-              <div class="kpi-card">
-                <div class="kpi-label">买完后手里还剩</div>
-                <div id="kpiRemain" class="kpi-val is-good">24 万</div>
-                <div id="kpiRemainFormula" class="kpi-formula">现金150 − 首付100 − 税装26</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-label">完全没收入能撑</div>
-                <div id="kpiRunway" class="kpi-val is-good">15.7 个月</div>
-                <div id="kpiRunwayFormula" class="kpi-formula">仅付月供+固定支出 1.53万/月</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-label">主收入占全家比例</div>
-                <div id="kpiDep" class="kpi-val is-warn">64%</div>
-                <div id="kpiDepFormula" class="kpi-formula">越高代表一人降薪影响越大</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-label">每月还能存下</div>
-                <div id="kpiSurplus" class="kpi-val">0.67 万</div>
-                <div id="kpiSurplusFormula" class="kpi-formula">月供占全家收入 33%</div>
-              </div>
-            </div>
-
-            <!-- MODULAR SPRING-ANIMATED RISK SCENARIOS -->
-            <div class="risk-section">
-              <div class="row-between align-start wrap-gap">
-                <div>
-                  <div class="panel-title">按需点亮常见风险场景（示意测算）</div>
-                  <div class="small-muted">此处仅做常见风险快速示意；更细致的换房、多孩与长期推演建议直接问 AI</div>
-                </div>
-                <button type="button" class="copy-ai-trigger text-link-btn pressable nowrap">带当前数据问 AI →</button>
-              </div>
-
-              <div id="cardCareer" class="risk-card on">
-                <div data-toggle="career" class="risk-head pressable" role="button" tabindex="0" aria-expanded="true">
-                  <div>
-                    <div class="risk-name">降薪 / 一方全职或失业</div>
-                    <div id="careerSub" class="small-muted">主收入降 40% · 第 1 月起</div>
-                  </div>
-                  <span class="mini-switch" aria-hidden="true"></span>
-                </div>
-                <div id="careerBodyWrap" class="risk-body-wrap">
-                  <div id="careerBody" class="risk-body">
-                    <div class="chip-line">
-                      <span class="small-muted">变化幅度：</span>
-                      <button type="button" data-cmode="drop40" class="cmode-btn m-chip pressable amber-active">主降 40%</button>
-                      <button type="button" data-cmode="drop60" class="cmode-btn m-chip pressable">主降 60%</button>
-                      <button id="spouseZeroBtn" type="button" data-cmode="spouse0" class="cmode-btn m-chip pressable">伴侣归零</button>
-                      <button type="button" data-cmode="primary0" class="cmode-btn m-chip pressable">主收入归零</button>
-                    </div>
-                    <div class="chip-line">
-                      <span class="small-muted">发生时间：</span>
-                      <button type="button" data-cmonth="1" class="cmonth-btn m-chip pressable amber-active">买后即起</button>
-                      <button type="button" data-cmonth="6" class="cmonth-btn m-chip pressable">第 6 月</button>
-                      <button type="button" data-cmonth="12" class="cmonth-btn m-chip pressable">第 12 月</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div id="cardEdu" class="risk-card">
-                <div data-toggle="edu" class="risk-head pressable" role="button" tabindex="0" aria-expanded="false">
-                  <div>
-                    <div class="risk-name">孩子教育投入（三档参考）</div>
-                    <div id="eduSub" class="small-muted">未启用 · 点亮可选公办/兴趣/民办国际三档</div>
-                  </div>
-                  <span class="mini-switch" aria-hidden="true"></span>
-                </div>
-                <div id="eduBodyWrap" class="risk-body-wrap">
-                  <div id="eduBody" class="risk-body">
-                    <div class="chip-line">
-                      <span class="small-muted">投入档位：</span>
-                      <button type="button" data-etier="0.15" class="etier-btn m-chip pressable">基础公办 0.15万/月</button>
-                      <button type="button" data-etier="0.35" class="etier-btn m-chip pressable amber-active">公办+兴趣 0.35万/月</button>
-                      <button type="button" data-etier="0.80" class="etier-btn m-chip pressable">民办/国际 0.8万/月</button>
-                    </div>
-                    <div class="chip-line">
-                      <span class="small-muted">孩子数：</span>
-                      <button type="button" data-ekids="1" class="ekids-btn m-chip pressable amber-active">1 孩</button>
-                      <button type="button" data-ekids="2" class="ekids-btn m-chip pressable">2 孩</button>
-                      <span class="small-muted ml-2">开始：</span>
-                      <button type="button" data-emonth="1" class="emonth-btn m-chip pressable amber-active">现在</button>
-                      <button type="button" data-emonth="12" class="emonth-btn m-chip pressable">第 12 月</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div id="cardOneOff" class="risk-card">
-                <div data-toggle="oneOff" class="risk-head pressable" role="button" tabindex="0" aria-expanded="false">
-                  <div>
-                    <div class="risk-name">大额支出 / 父母养老医疗</div>
-                    <div id="oneOffSub" class="small-muted">未启用 · 点亮测单次大额现金流出</div>
-                  </div>
-                  <span class="mini-switch" aria-hidden="true"></span>
-                </div>
-                <div id="oneOffBodyWrap" class="risk-body-wrap">
-                  <div id="oneOffBody" class="risk-body">
-                    <div class="chip-line">
-                      <span class="small-muted">单次金额：</span>
-                      <button type="button" data-oamt="5" class="oamt-btn m-chip pressable">5 万</button>
-                      <button type="button" data-oamt="10" class="oamt-btn m-chip pressable amber-active">10 万</button>
-                      <button type="button" data-oamt="20" class="oamt-btn m-chip pressable">20 万</button>
-                    </div>
-                    <div class="chip-line">
-                      <span class="small-muted">发生时间：</span>
-                      <button type="button" data-omonth="6" class="omonth-btn m-chip pressable">第 6 月</button>
-                      <button type="button" data-omonth="12" class="omonth-btn m-chip pressable amber-active">第 12 月</button>
-                      <button type="button" data-omonth="24" class="omonth-btn m-chip pressable">第 24 月</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div id="cardRate" class="risk-card">
-                <div data-toggle="rate" class="risk-head pressable" role="button" tabindex="0" aria-expanded="false">
-                  <div>
-                    <div class="risk-name">房贷利率上浮</div>
-                    <div id="rateSub" class="small-muted">未启用 · 点亮测未来利率上涨对月供的影响</div>
-                  </div>
-                  <span class="mini-switch" aria-hidden="true"></span>
-                </div>
-                <div id="rateBodyWrap" class="risk-body-wrap">
-                  <div id="rateBody" class="risk-body">
-                    <div class="chip-line">
-                      <span class="small-muted">商贷上浮：</span>
-                      <button type="button" data-rhike="0.3" class="rhike-btn m-chip pressable">+0.3%</button>
-                      <button type="button" data-rhike="0.5" class="rhike-btn m-chip pressable amber-active">+0.5%</button>
-                      <button type="button" data-rhike="1.0" class="rhike-btn m-chip pressable">+1.0%</button>
-                    </div>
-                    <div class="chip-line">
-                      <span class="small-muted">生效时间：</span>
-                      <button type="button" data-rmonth="1" class="rmonth-btn m-chip pressable amber-active">第 1 月起（保守）</button>
-                      <button type="button" data-rmonth="12" class="rmonth-btn m-chip pressable">第 12 月重定价</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div id="collisionBanner" class="collision-banner" hidden></div>
-
-            <!-- 36-MONTH APPLE STOCKS-STYLE SCRUBBABLE CASHFLOW CHART -->
-            <div class="chart-panel">
-              <div class="row-between small-muted wrap-gap">
-                <strong class="text-white">未来 36 个月手里现金变化</strong>
-                <span class="chart-hint-badge">按住曲线左右拖动查每月余额</span>
-              </div>
-              <div id="chartScrubBar" class="chart-scrub-bar" aria-live="polite">
-                <span id="scrubMonth" class="scrub-month">买后第 0 月</span>
-                <div class="scrub-vals">
-                  <span><i class="dot-c0"></i>正常 <strong id="scrubV0">--</strong></span>
-                  <span><i class="dot-c1"></i>风险 <strong id="scrubV1">--</strong></span>
-                  <span><i class="dot-c2"></i>断收 <strong id="scrubV2">--</strong></span>
-                </div>
-              </div>
-              <div id="chartTouchArea" class="chart-touch-area">
-                <svg id="stressSvg" viewBox="0 0 460 170" role="img" aria-label="未来36个月正常、叠加风险与极端断收现金流曲线"></svg>
-              </div>
-              <div id="scenarioVerdicts" class="verdict-list"></div>
-            </div>
-
-            <!-- 4-DIMENSION CHECKUP -->
-            <div class="sub-panel">
-              <div class="panel-title">四维抗压体检 & 重算提醒</div>
-              <div id="freedomGrid" class="checkup-list"></div>
-              <p id="replanNote" class="replan-note"></p>
-            </div>
-
-            <!-- ACTIONS -->
-            <div class="action-grid">
-              <button id="copySummaryBtn" type="button" class="btn-white pressable">复制测算摘要</button>
-              <button id="shareLinkBtn" type="button" class="btn-blue pressable">复制带参数分享链接</button>
-            </div>
-          </section>
-
-          <!-- MODULE 3: RESTRAINED AI SKILL CARD -->
-          <section id="ai-skill" class="dark-card skill-card">
-            <div class="skill-hairline"></div>
-            <div class="skill-inner">
-              <div class="skill-eyebrow">配套 AI 深度问诊（开源免费 · Apache-2.0）</div>
-              <h2 class="section-h2">需要跨 3–10 年的复杂推演？带着当前数据直接问 AI</h2>
-              <div class="compare-two">
-                <div class="compare-box">
-                  <div class="compare-title">当前计算器擅长</div>
-                  <p class="small-muted">快速试算月供、多套房对比与常见风险示意，适合心里已有明确数字时 3 秒验算并转发家人。</p>
-                </div>
-                <div class="compare-box is-accent">
-                  <div class="compare-title">AI Skill 深度对话擅长</div>
-                  <p class="small-light">处理卖旧买新置换、多孩跨阶段学费、学区与职业转折耦合；会反问纠偏并为你定制多套 3–10 年方案。</p>
-                </div>
-              </div>
-              <div class="grid-2-ai">
-                <label class="input-box">
-                  <span>当前月租金（选填，供 AI 算租买对比）</span>
-                  <div class="input-wrap">
-                    <input id="inCurrentRent" type="number" inputmode="numeric" step="500" min="0" placeholder="如 5000" class="clean-input">
-                    <em class="suffix">元</em>
-                  </div>
-                </label>
-                <label class="input-box">
-                  <span>年终奖 / 年大额收支（选填，供 AI 评估）</span>
-                  <div class="input-wrap">
-                    <input id="inAnnualBonus" type="number" inputmode="decimal" step="1" min="0" placeholder="如 10" class="clean-input">
-                    <em class="suffix">万</em>
-                  </div>
-                </label>
-              </div>
-              <div class="skill-actions">
-                <button type="button" class="copy-ai-trigger btn-white pressable">复制「当前数据 + AI Skill 提示词」</button>
-                <span class="small-muted">自动打包上方数字，粘贴给支持 Skill 的 AI 即可继续聊</span>
-              </div>
-            </div>
-          </section>
+          </div>
         </div>
 
         <footer class="footer">
-          <span>房贷现金流计算器 · 不预测未来，只做条件判断 · 纯本地计算不上传家庭金额</span>
-          <a href="https://github.com/bxfzzti/home" target="_blank" rel="noreferrer">开源于 GitHub ↗</a>
+          买房底气测算 · 纯本地精算不上传家庭隐私 · 不构成购房或信贷承诺
         </footer>
-      </div>
-    </main>
+      </main>
+    </section>
   </div>
 
-  <!-- Floating Sticky Strip (outside #appViewport so position:fixed never gets trapped by transforms) -->
-  <div id="stickyStrip" class="sticky-strip" aria-live="polite" aria-hidden="true">
-    <div class="sticky-pill">
-      <div class="sticky-metrics">
-        <span>月供 <strong id="barMonthly">8,327 元</strong></span>
-        <span class="sep">·</span>
-        <span>首付 <strong id="barDown">100 万</strong></span>
-        <span class="sep">·</span>
-        <span>余钱 <strong id="barRemain" class="is-good">24 万</strong></span>
+  <!-- POSTER PREVIEW & DOWNLOAD MODAL -->
+  <div id="posterModal" class="poster-modal" hidden role="dialog" aria-modal="true" aria-label="买房底气鉴定海报">
+    <div id="posterBackdrop" class="poster-backdrop"></div>
+    <div class="poster-sheet">
+      <div class="row-between align-center">
+        <strong class="poster-modal-title">🖼️ 高清买房底气鉴定海报</strong>
+        <button id="btnClosePoster" type="button" class="mini-pop-btn is-cream">关闭 ✕</button>
       </div>
-      <span id="barRiskBadge" class="risk-pill is-safe">风险可控</span>
+      <div class="poster-img-wrap">
+        <img id="posterPreviewImg" alt="买房底气鉴定海报" class="poster-preview-img">
+      </div>
+      <div class="poster-modal-actions">
+        <a id="btnDownloadPoster" class="pop-btn btn-lime flex-1" download="买房底气测算海报.png">⬇️ 保存高清海报 PNG</a>
+      </div>
+      <p class="poster-tip">手机端也可以直接长按上方图片保存到相册</p>
     </div>
   </div>
 
-  <!-- ANCHORED HELP POPOVER (origin-aware scale from ? button) -->
-  <div id="helpPopover" class="help-popover" role="tooltip" aria-hidden="true">
-    <p id="helpPopoverText" class="help-popover-text"></p>
-  </div>
-
-  <!-- INTERRUPTIBLE APPLE BOTTOM SHEET HOST -->
-  <div id="sheetBackdrop" class="sheet-backdrop" aria-hidden="true"></div>
-
-  <!-- Sheet 1: Loan Plan (Rates / Years / Type / Method / Fund Quota) -->
-  <section id="sheetLoanPlan" class="apple-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetLoanTitle" aria-hidden="true">
-    <div class="sheet-handle-area" data-sheet-drag>
-      <div class="sheet-handle"></div>
-    </div>
-    <div class="sheet-header" data-sheet-drag>
-      <div>
-        <h3 id="sheetLoanTitle" class="sheet-title">贷款方式与利率设置</h3>
-        <div id="sheetLoanLive" class="sheet-live-sub">当前月供 8,327 元 · 全期利息 99.8 万</div>
-      </div>
-      <button type="button" class="sheet-done-btn pressable" data-sheet-close>完成</button>
-    </div>
-    <div class="sheet-body">
-      <div class="grid-3">
-        <label class="input-box">
-          <span>贷款年限</span>
-          <div class="input-wrap">
-            <input id="inYears" type="number" inputmode="numeric" min="1" max="50" step="1" value="30" class="clean-input">
-            <em class="suffix">年</em>
-          </div>
-        </label>
-        <label id="bankRateBox" class="input-box">
-          <span>商贷利率</span>
-          <div class="input-wrap">
-            <input id="inBankRate" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="3.1" class="clean-input">
-            <em class="suffix">%</em>
-          </div>
-        </label>
-        <label id="fundRateBox" class="input-box">
-          <span>公积金利率</span>
-          <div class="input-wrap">
-            <input id="inFundRate" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="2.6" class="clean-input">
-            <em class="suffix">%</em>
-          </div>
-        </label>
-      </div>
-
-      <div class="sheet-seg-stack">
-        <div class="sheet-seg-row">
-          <span class="small-muted">贷款类型</span>
-          <div id="segLoanType" class="m-seg" role="group" aria-label="贷款类型">
-            <button type="button" data-type="mixed" class="type-btn m-seg-btn active">组合贷</button>
-            <button type="button" data-type="bank" class="type-btn m-seg-btn">商贷</button>
-            <button type="button" data-type="fund" class="type-btn m-seg-btn">公积金</button>
-          </div>
-        </div>
-        <div class="sheet-seg-row">
-          <span class="small-muted">还款方式</span>
-          <div id="segRepayMethod" class="m-seg" role="group" aria-label="还款方式">
-            <button type="button" data-method="annuity" class="method-btn m-seg-btn active">等额本息</button>
-            <button type="button" data-method="principal" class="method-btn m-seg-btn">等额本金</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="fundQuotaRow" class="fund-quota-row">
-        <label for="inFundQuota" class="small-muted">其中公积金贷款额度</label>
-        <div class="inline-num-wrap">
-          <input id="inFundQuota" type="number" inputmode="decimal" step="5" min="0" value="80" class="quota-input">
-          <span class="unit-muted">万</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Sheet 2: Advanced Split (Income / Fund Offset / Expenses / Tax & Reno) -->
-  <section id="sheetSplit" class="apple-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetSplitTitle" aria-hidden="true">
-    <div class="sheet-handle-area" data-sheet-drag>
-      <div class="sheet-handle"></div>
-    </div>
-    <div class="sheet-header" data-sheet-drag>
-      <div>
-        <h3 id="sheetSplitTitle" class="sheet-title">家庭收支精确拆分</h3>
-        <div id="sheetSplitLive" class="sheet-live-sub">买后剩 24 万 · 断收可撑 15.7 个月</div>
-      </div>
-      <button type="button" class="sheet-done-btn pressable" data-sheet-close>完成</button>
-    </div>
-    <div class="sheet-body">
-      <div class="grid-3">
-        <label class="input-box">
-          <span>主收入（税后/月）</span>
-          <div class="input-wrap">
-            <input id="inPrimaryInc" type="number" inputmode="decimal" step="0.1" min="0" value="1.6" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-        <label class="input-box">
-          <span>伴侣/其他收入</span>
-          <div class="input-wrap">
-            <input id="inSpouseInc" type="number" inputmode="decimal" step="0.1" min="0" value="0.9" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-        <label class="input-box">
-          <span>公积金冲还贷</span>
-          <div class="input-wrap">
-            <input id="inFundOffset" type="number" inputmode="decimal" step="0.05" min="0" value="0" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-      </div>
-      <div class="grid-2-core">
-        <label class="input-box">
-          <span>固定月支出（刚性）</span>
-          <div class="input-wrap">
-            <input id="inMandatory" type="number" inputmode="decimal" step="0.1" min="0" value="0.7" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-        <label class="input-box">
-          <span>日常浮动支出（可省）</span>
-          <div class="input-wrap">
-            <input id="inFlex" type="number" inputmode="decimal" step="0.1" min="0" value="0.3" class="clean-input">
-            <em class="suffix">万</em>
-          </div>
-        </label>
-      </div>
-      <p class="small-muted">提示：修改拆分项会自动同步到主页面总额；双边公积金可直接填入「公积金冲还贷」，更贴合真实月供压力。</p>
-    </div>
-  </section>
-
-  <!-- Sheet 3: Saved Houses Compare (max 3) -->
-  <section id="sheetCompare" class="apple-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetCompareTitle" aria-hidden="true">
-    <div class="sheet-handle-area" data-sheet-drag>
-      <div class="sheet-handle"></div>
-    </div>
-    <div class="sheet-header" data-sheet-drag>
-      <div>
-        <h3 id="sheetCompareTitle" class="sheet-title">备选房源对比（最多 3 套）</h3>
-        <div class="sheet-live-sub">点击任一卡片可一键切回该套参数</div>
-      </div>
-      <div class="head-right-actions">
-        <button id="clearCompareBtn" type="button" class="text-link-btn muted-link pressable">清空</button>
-        <button type="button" class="sheet-done-btn pressable" data-sheet-close>完成</button>
-      </div>
-    </div>
-    <div class="sheet-body">
-      <div id="compareGrid" class="compare-cards"></div>
-      <p id="compareEmptyHint" class="small-muted" hidden>还没有暂存方案，点击主页面「+ 暂存对比」即可收藏当前房源参数。</p>
-    </div>
-  </section>
-
+  <!-- TOAST -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="app.mjs?v=20261212"></script>
+
+  <script type="module" src="app.mjs?v=20261212b"></script>
 </body>
 </html>
