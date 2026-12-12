@@ -7,7 +7,7 @@ import {
   buildAiSkillPrompt,
   encodeShareQuery,
   decodeShareQuery,
-} from './ledger-core.mjs?v=20261208';
+} from './ledger-core.mjs?v=20261212';
 import {
   AppleSpring,
   VelocityTracker,
@@ -15,7 +15,7 @@ import {
   rubberband,
   attachSegmentedIndicator,
   prefersReducedMotion,
-} from './spring.mjs?v=20261208';
+} from './spring.mjs?v=20261212';
 
 const STORAGE_KEY = 'ffp_web_state_v8';
 const COMPARE_KEY = 'ffp_web_compare_v8';

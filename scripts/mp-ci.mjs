@@ -120,7 +120,7 @@ async function main() {
     (fs.existsSync(path.join(rootDir, 'VERSION'))
       ? fs.readFileSync(path.join(rootDir, 'VERSION'), 'utf8').trim()
       : '1.0.0');
-  const desc = process.env.MP_DESC || `买房小账本 ${version} (${mode})`;
+  const desc = process.env.MP_DESC || `买房底气测算 ${version} (${mode})`;
   const robot = Number(process.env.MP_ROBOT || 1);
 
   const project = new ci.Project({

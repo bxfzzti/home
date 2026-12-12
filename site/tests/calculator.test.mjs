@@ -15,6 +15,17 @@ import {
   encodeShareQuery,
   decodeShareQuery,
   DEFAULT_INPUT,
+  PERSONA_DECK,
+  BLACK_SWAN_CARDS,
+  BUFF_CARDS,
+  applyBlackSwanCard,
+  applyBuffCard,
+  clearAllBlackSwans,
+  drawBlindBox,
+  computeConfidenceScore,
+  buildShareTitle,
+  estimateFundOffsetPresets,
+  estimateDefaultFundOffset,
 } from '../calculator.mjs';
 
 const require = createRequire(import.meta.url);
@@ -158,7 +169,7 @@ test('AI prompt packs current numbers and omits URL on miniprogram', () => {
   assert.ok(webPrompt.includes('github.com/bxfzzti/home'));
   assert.ok(!mpPrompt.includes('http://') && !mpPrompt.includes('https://') && !mpPrompt.includes('github.com'));
   assert.ok(mpPrompt.includes('房屋总价：300 万元'));
-  assert.equal(APP_NAME, '房贷现金流计算器');
+  assert.equal(APP_NAME, '买房底气测算');
 });
 
 test('P0-1: primary0 vs spouse0 deduct exact earner without false safety', () => {
@@ -309,4 +320,370 @@ test('v8: buildBudgetGuide and buildCompareSnapshot match across web and minipro
   const restored = decodeShareQuery(snap.query);
   assert.equal(Number(restored.price), 300);
   assert.equal(Number(restored.down), 100);
+  assert.equal(typeof snap.score, 'number');
+  assert.equal(snap.mbtiCode.length, 4);
+});
+
+test('v9: computeConfidenceScore scales realistically and enforces insolvency caps', () => {
+  const allCash = computeConfidenceScore({
+    ...DEFAULT_INPUT,
+    price: 200,
+    down: 200,
+    cash: 280,
+    extra: 15,
+    reserve: 20,
+    careerOn: false,
+  });
+  assert.equal(allCash.ok, true);
+  assert.ok(allCash.score >= 90);
+  assert.equal(allCash.tier.grade, 'S');
+  assert.equal(allCash.mbtiCode.length, 4);
+  assert.equal(allCash.meters.length, 4);
+  assert.equal(allCash.hpBlocks.length, 10);
+
+  const broke = computeConfidenceScore({
+    ...DEFAULT_INPUT,
+    price: 400,
+    down: 120,
+    cash: 80,
+    extra: 25,
+  });
+  assert.equal(broke.ok, true);
+  assert.ok(broke.score <= 22);
+  assert.equal(broke.tier.grade, 'F');
+  assert.ok(broke.roast.includes('倒欠'));
+
+  const deficit = computeConfidenceScore({
+    ...DEFAULT_INPUT,
+    price: 400,
+    down: 100,
+    cash: 200,
+    extra: 20,
+    primaryInc: 0.9,
+    spouseInc: 0,
+    mandatory: 0.5,
+    flex: 0.2,
+  });
+  assert.ok(deficit.score <= 38);
+});
+
+test('v9: Black Swan cards drop score, Buff cards rescue score, and blind box draws 2 cards', () => {
+  const calm = clearAllBlackSwans(DEFAULT_INPUT);
+  const baseConf = computeConfidenceScore(calm);
+
+  // Apply layoff shock
+  const hit = applyBlackSwanCard(calm, 'layoff');
+  assert.equal(hit.turnedOn, true);
+  const hitConf = computeConfidenceScore(hit.nextInput);
+  assert.ok(hitConf.score < baseConf.score);
+  assert.ok(hitConf.activeDebuffs.includes('layoff'));
+
+  // Toggle same card off
+  const undo = applyBlackSwanCard(hit.nextInput, 'layoff');
+  assert.equal(undo.turnedOn, false);
+  assert.equal(undo.nextInput.careerOn, false);
+
+  // Rescue buffs improve score on tight scenario
+  const tight = { ...calm, price: 360, down: 110, cash: 140, extra: 25, reserve: 25 };
+  const tightConf = computeConfidenceScore(tight);
+  const bargained = applyBuffCard(tight, 'bargain');
+  const funded = applyBuffCard(bargained.nextInput, 'parents');
+  const rescuedConf = computeConfidenceScore(funded.nextInput);
+  assert.ok(rescuedConf.score > tightConf.score);
+
+  // Seeded blind box draws 2 distinct cards
+  let seed = 0.23;
+  const rng = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  const drawn = drawBlindBox(calm, rng);
+  assert.equal(drawn.drawnIds.length, 2);
+  assert.notEqual(drawn.drawnIds[0], drawn.drawnIds[1]);
+  assert.ok(drawn.headline.includes('盲盒开出'));
+});
+
+test('v9: all personas valid and web/miniprogram confidence cores match identically', () => {
+  assert.equal(BLACK_SWAN_CARDS.length, 6);
+  assert.equal(BUFF_CARDS.length, 4);
+  for (const persona of PERSONA_DECK) {
+    const scenario = { ...DEFAULT_INPUT, ...persona.patch };
+    const webConf = computeConfidenceScore(scenario);
+    const mpConf = mpCore.computeConfidenceScore(scenario);
+    assert.equal(webConf.ok, true);
+    assert.deepEqual(webConf, mpConf);
+    assert.equal(buildShareTitle(scenario), mpCore.buildShareTitle(scenario));
+  }
+});
+
+test('v9.1: fundOffset presets scale dynamically with after-tax salary and earner count', () => {
+  const lowSolo = estimateFundOffsetPresets({ ...DEFAULT_INPUT, primaryInc: 1.5, spouseInc: 0 });
+  const highDual = estimateFundOffsetPresets({ ...DEFAULT_INPUT, primaryInc: 3.0, spouseInc: 2.0 });
+  assert.equal(lowSolo.length, 4);
+  assert.equal(lowSolo[0].val, 0);
+  assert.ok(highDual[2].val > lowSolo[2].val);
+  assert.ok(highDual[3].val >= 1.2); // 5w dual income -> 25% = 1.25w/month (12,500元)
+  assert.equal(estimateDefaultFundOffset({ ...DEFAULT_INPUT, primaryInc: 3.0, spouseInc: 2.0 }), highDual[2].val);
+  assert.deepEqual(highDual, mpCore.estimateFundOffsetPresets({ ...DEFAULT_INPUT, primaryInc: 3.0, spouseInc: 2.0 }));
+});
+
+test('v2.1.4 P0: all 5 personas + custom starter align with std fundOffset and react to every Black Swan', () => {
+  const customStarter = {
+    ...DEFAULT_INPUT,
+    price: 250,
+    down: 75,
+    cash: 120,
+    extra: 20,
+    primaryInc: 1.5,
+    spouseInc: 1.0,
+    fundOffset: 0.45,
+    mandatory: 0.6,
+    flex: 0.3,
+    reserve: 20,
+    careerOn: false,
+    eduOn: false,
+    oneOffOn: false,
+    rateOn: false,
+  };
+
+  const entries = [
+    ...PERSONA_DECK.map((x) => ({ id: x.id, form: { ...DEFAULT_INPUT, ...x.patch } })),
+    { id: 'custom_starter', form: customStarter },
+  ];
+
+  for (const entry of entries) {
+    const vm = buildViewModel(entry.form);
+    assert.equal(vm.ok, true, `${entry.id} must be valid`);
+    assert.equal(vm.result.paths[0].breach, null, `${entry.id} should not start below reserve`);
+    const stdVal = estimateFundOffsetPresets(entry.form)[2].val;
+    assert.equal(entry.form.fundOffset, stdVal, `${entry.id} fundOffset should match std preset`);
+
+    const baseConf = computeConfidenceScore(entry.form, vm);
+    assert.equal(baseConf.capReason, '');
+    assert.deepEqual(baseConf, mpCore.computeConfidenceScore(entry.form));
+
+    for (const card of BLACK_SWAN_CARDS) {
+      const applied = applyBlackSwanCard(entry.form, card.id);
+      const nextConf = computeConfidenceScore(applied.nextInput);
+      if (entry.id === 'two_kids' && (card.id === 'twokids' || card.id === 'baby')) {
+        // two_kids starts with twokids active; toggling twokids off or downgrading to baby improves score
+        assert.ok(nextConf.score > baseConf.score, `two_kids ${card.id} should improve score`);
+      } else {
+        assert.ok(
+          nextConf.score < baseConf.score,
+          `${entry.id} tapping ${card.id} should strictly drop score (${baseConf.score} -> ${nextConf.score})`
+        );
+      }
+    }
+
+    // All 4 Black Swans combined: any persona with negative 36m stress ending cash must be capped with capReason
+    let all4 = entry.form;
+    for (const id of ['layoff', 'twokids', 'bill', 'rate']) {
+      const ap = applyBlackSwanCard(all4, id);
+      if (ap.turnedOn) all4 = ap.nextInput;
+    }
+    const vm4 = buildViewModel(all4);
+    const conf4 = computeConfidenceScore(all4, vm4);
+    assert.ok(conf4.score < baseConf.score - 15, `${entry.id} all4 should drop strongly`);
+    if (vm4.result.paths[1].ending < 0) {
+      assert.ok(conf4.score <= 54, `${entry.id} negative stress ending should be capped <= 54, got ${conf4.score}`);
+      assert.ok(conf4.capReason.length > 0, `${entry.id} negative stress ending must expose capReason`);
+    }
+  }
+});
+
+test('v2.1.4 P0: sub-reserve scenarios stay sensitive to shocks and avoid第0月/contradictory copy', () => {
+  const sub = { ...DEFAULT_INPUT, ...PERSONA_DECK[0].patch, cash: 170 }; // remaining 17w < reserve 25w
+  const vm0 = buildViewModel(sub);
+  assert.equal(vm0.result.paths[0].breach, 0);
+  assert.equal(vm0.display.checkup[1].detail, '买后即低于底线');
+
+  const c0 = computeConfidenceScore(sub, vm0);
+  assert.ok(c0.meters[2].val > 0, 'resilience must not flat-zero when pNormal.breach === 0');
+  assert.equal(c0.meters[2].hint, '买后即破底线');
+
+  const cPaycut = computeConfidenceScore(applyBlackSwanCard(sub, 'paycut').nextInput);
+  assert.ok(cPaycut.score < c0.score, 'Black Swan must still reduce score when starting below reserve');
+  assert.ok(!cPaycut.roast.includes('还没等黑天鹅飞过来'), 'roast must not claim no Black Swan when active');
+
+  // Collision copy on breach === 0 must not say 第 0 个月
+  let collided = applyBlackSwanCard(sub, 'layoff').nextInput;
+  collided = applyBlackSwanCard(collided, 'bill').nextInput;
+  const cCollided = computeConfidenceScore(collided);
+  assert.ok(!cCollided.roast.includes('第 0 个月'));
+});
+
+test('v2.1.4 P0: small_city high reserve does not trigger -61pt crash; actual down < 15% does cap', () => {
+  const sc30 = computeConfidenceScore({ ...DEFAULT_INPUT, ...PERSONA_DECK[4].patch, reserve: 30 });
+  assert.equal(sc30.ok, true);
+  assert.ok(sc30.score >= 60, `small_city reserve=30 should not crash to 28, got ${sc30.score}`);
+  assert.equal(sc30.capReason, '');
+
+  const lowDown = computeConfidenceScore({ ...DEFAULT_INPUT, ...PERSONA_DECK[4].patch, down: 10 });
+  assert.ok(lowDown.score <= 28);
+  assert.ok(lowDown.capReason.includes('15%'));
+});
+
+test('v2.1.4 P0: zero-mortgage pmtShare and all-cash deficit guard + roast copy', () => {
+  const allCashZeroIncZeroExp = {
+    ...DEFAULT_INPUT,
+    price: 200,
+    down: 200,
+    cash: 280,
+    extra: 15,
+    reserve: 20,
+    primaryInc: 0,
+    spouseInc: 0,
+    mandatory: 0,
+    flex: 0,
+    careerOn: false,
+  };
+  const vm0 = buildViewModel(allCashZeroIncZeroExp);
+  assert.equal(vm0.result.pmtShare, 0);
+  const c0 = computeConfidenceScore(allCashZeroIncZeroExp, vm0);
+  assert.ok(c0.score >= 93);
+
+  const allCashDeficit = { ...allCashZeroIncZeroExp, mandatory: 1 };
+  const cDef = computeConfidenceScore(allCashDeficit);
+  assert.ok(cDef.score <= 38, `all-cash monthly deficit must not get 93, got ${cDef.score}`);
+  assert.ok(cDef.capReason.length > 0);
+  assert.ok(!cDef.roast.includes('放血契约') && !cDef.prescription.includes('月供太重'));
+});
+
+test('v2.1.4 P0/P1: lockReserveToDown clamps downward only and never swallows +30w parents buff', () => {
+  const base = { ...DEFAULT_INPUT, ...PERSONA_DECK[0].patch }; // cash 180, down 125, extra 28, reserve 25 -> safeMax 127
+  const locked = buildViewModel({ ...base, lockReserveToDown: true });
+  assert.equal(locked.input.down, 125, 'must not raise down from 125 to 127');
+
+  const withParents = applyBuffCard(locked.input, 'parents');
+  const afterParents = buildViewModel(withParents.nextInput);
+  assert.equal(afterParents.input.down, 125, 'parents +30w must not be swallowed into down');
+  assert.equal(afterParents.result.remaining - locked.result.remaining, 300000);
+
+  // Share query round-trip preserves lockReserveToDown
+  const qs = encodeShareQuery({ ...base, lockReserveToDown: true });
+  const decoded = decodeShareQuery(qs);
+  assert.equal(decoded.lockReserveToDown, true);
+});
+
+test('v2.1.4 P1: normalizeInput preserves inactive rates and fund quota across loan type switches', () => {
+  const bankVm = buildViewModel({ ...DEFAULT_INPUT, type: 'bank', bankRate: 3.3, fundRate: 2.6, fund: 100 });
+  assert.equal(bankVm.input.fundRate, 2.6);
+  assert.equal(bankVm.input.fund, 100);
+  assert.equal(bankVm.result.fund, 0);
+
+  const fundVm = buildViewModel({ ...DEFAULT_INPUT, type: 'fund', bankRate: 3.3, fundRate: 2.6, fund: 100 });
+  assert.equal(fundVm.input.bankRate, 3.3);
+  assert.equal(fundVm.result.bank, 0);
+
+  const smallMixed = buildViewModel({ ...DEFAULT_INPUT, type: 'mixed', price: 150, down: 100, fund: 100 });
+  assert.equal(smallMixed.input.fund, 100, 'raw fund quota preserved in input');
+  assert.equal(smallMixed.result.fund, 500000, 'effective fund loan clamped to total loan in result');
+});
+
+test('v2.1.4 P2: buildBudgetGuide caps by expenses, supports 0% rates, and preserves fundQuota on blank price', () => {
+  const lowExp = buildBudgetGuide({ ...DEFAULT_INPUT, primaryInc: 2.5, spouseInc: 0, mandatory: 0.8, flex: 0 });
+  const highExp = buildBudgetGuide({ ...DEFAULT_INPUT, primaryInc: 2.5, spouseInc: 0, mandatory: 2.3, flex: 0 });
+  assert.equal(highExp.monthlyCap, 2000);
+  assert.ok(highExp.safeMaxPrice < lowExp.safeMaxPrice);
+
+  const zeroRate = buildBudgetGuide({ ...DEFAULT_INPUT, bankRate: 0, fundRate: 0, cash: 150, primaryInc: 2.5, spouseInc: 0 });
+  const stdRate = buildBudgetGuide({ ...DEFAULT_INPUT, bankRate: 3.1, fundRate: 2.6, cash: 150, primaryInc: 2.5, spouseInc: 0 });
+  assert.ok(zeroRate.safeMaxPrice > stdRate.safeMaxPrice);
+
+  const blankPrice = buildBudgetGuide({ ...DEFAULT_INPUT, price: '', fund: 120, type: 'mixed' });
+  const normalPrice = buildBudgetGuide({ ...DEFAULT_INPUT, price: 300, fund: 120, type: 'mixed' });
+  assert.deepEqual(blankPrice, normalPrice);
+});
+
+test('v2.1.4 P2: fund_shield upgrades instead of hurting, bargain respects <=50w and down=0, rate on pure fund', () => {
+  const tier1 = { ...DEFAULT_INPUT, ...PERSONA_DECK[0].patch };
+  const baseC = computeConfidenceScore(tier1);
+  const up1 = applyBuffCard(tier1, 'fund_shield');
+  assert.ok(up1.nextInput.fundOffset > tier1.fundOffset, 'fund_shield should upgrade from std to max');
+  const up1C = computeConfidenceScore(up1.nextInput);
+  assert.ok(up1C.score >= baseC.score, 'upgrading fund_shield must not hurt score');
+
+  const off2 = applyBuffCard(up1.nextInput, 'fund_shield');
+  assert.equal(off2.nextInput.fundOffset, 0, 'tapping fund_shield when already at max toggles off');
+
+  // Bargain on price <= 50 must not increase price
+  const cheap = { ...DEFAULT_INPUT, price: 30, down: 10, cash: 30, extra: 2, reserve: 5 };
+  const bCheap = applyBuffCard(cheap, 'bargain');
+  assert.equal(bCheap.nextInput.price, 30);
+
+  // Bargain with down=0 must not snap to all-cash
+  const zeroDown = { ...DEFAULT_INPUT, price: 100, down: 0, cash: 50, extra: 5, reserve: 10 };
+  const bZero = applyBuffCard(zeroDown, 'bargain');
+  assert.equal(bZero.nextInput.price, 80);
+  assert.equal(bZero.nextInput.down, 12);
+
+  // Rate hike on pure fund loan has zero score penalty and clear rateSub
+  const pureFund = { ...DEFAULT_INPUT, type: 'fund', price: 150, down: 50, careerOn: false };
+  const pfBase = computeConfidenceScore(pureFund);
+  const pfRate = applyBlackSwanCard(pureFund, 'rate').nextInput;
+  const pfRateVm = buildViewModel(pfRate);
+  const pfRateC = computeConfidenceScore(pfRate, pfRateVm);
+  assert.equal(pfRateC.score, pfBase.score);
+  assert.ok(pfRateVm.display.rateSub.includes('无商贷'));
+});
+
+test('v2.1.4 audit: all-cash rate immunity, zero-remaining runway guard, solo runway copy, and mixed zero-bank rate', () => {
+  // Single-earner all-cash buyer tapping rate hike must suffer 0 score loss
+  const allCashSolo = {
+    ...DEFAULT_INPUT,
+    price: 200,
+    down: 200,
+    cash: 260,
+    extra: 10,
+    reserve: 20,
+    primaryInc: 2,
+    spouseInc: 0,
+    mandatory: 0.5,
+    flex: 0.2,
+    careerOn: false,
+  };
+  const soloBase = computeConfidenceScore(allCashSolo);
+  const soloRate = computeConfidenceScore(applyBlackSwanCard(allCashSolo, 'rate').nextInput);
+  assert.equal(soloRate.score, soloBase.score, 'all-cash solo must not lose points on rate hike');
+
+  // All-cash fund_shield buff gives honest no-mortgage message
+  const shieldAllCash = applyBuffCard(allCashSolo, 'fund_shield');
+  assert.ok(shieldAllCash.note.includes('全款无房贷'));
+  assert.equal(shieldAllCash.nextInput.fundOffset, allCashSolo.fundOffset);
+
+  // All-cash with zero remaining cash & zero expenses must have runwayMonths === 0 and not falsely score 93
+  const zeroLeft = {
+    ...DEFAULT_INPUT,
+    price: 200,
+    down: 200,
+    cash: 200,
+    extra: 0,
+    reserve: 0,
+    primaryInc: 0,
+    spouseInc: 0,
+    mandatory: 0,
+    flex: 0,
+    careerOn: false,
+  };
+  const zeroLeftVm = buildViewModel(zeroLeft);
+  assert.equal(zeroLeftVm.result.runwayMonths, 0);
+  const zeroLeftConf = computeConfidenceScore(zeroLeft, zeroLeftVm);
+  assert.ok(zeroLeftConf.score < 60, `zero-cash-left should not get 93, got ${zeroLeftConf.score}`);
+  assert.ok(!zeroLeftConf.roast.includes('60+'));
+
+  // Solo persona with runway >= 18m must not be told to prepare 18m
+  const soloNew1 = computeConfidenceScore({ ...DEFAULT_INPUT, ...PERSONA_DECK[1].patch });
+  assert.ok(!soloNew1.prescription.includes('备足 18 个月'));
+
+  // Mixed loan where fund quota covers entire loan (bank === 0) has zero rate-hike penalty
+  const mixedNoBank = { ...DEFAULT_INPUT, type: 'mixed', price: 150, down: 80, fund: 80, careerOn: false };
+  const mbBase = computeConfidenceScore(mixedNoBank);
+  const mbRateInput = applyBlackSwanCard(mixedNoBank, 'rate').nextInput;
+  const mbRateVm = buildViewModel(mbRateInput);
+  const mbRate = computeConfidenceScore(mbRateInput, mbRateVm);
+  assert.equal(mbRateVm.result.bank, 0);
+  assert.equal(mbRate.score, mbBase.score);
+  assert.ok(mbRateVm.display.rateSub.includes('无商贷'));
+  assert.deepEqual(mbRate, mpCore.computeConfidenceScore(mbRateInput));
 });
