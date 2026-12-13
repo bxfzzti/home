@@ -275,6 +275,60 @@
     "preferences": {
       "type": "object"
     },
+    "risk_protection": {
+      "type": "object",
+      "properties": {
+        "term_life_coverage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "critical_illness_coverage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "medical_insurance_adequate": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "eldercare_annual_obligation": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "eldercare_emergency_reserve_needed": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "external_guarantees": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "other_contingent_liabilities": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "deadlines": {
       "type": "array"
     },

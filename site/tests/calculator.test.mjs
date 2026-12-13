@@ -18,6 +18,8 @@ import {
   PERSONA_DECK,
   BLACK_SWAN_CARDS,
   BUFF_CARDS,
+  OFF_BALANCE_RISK_ITEMS,
+  getActiveOffBalanceRisks,
   applyBlackSwanCard,
   applyBuffCard,
   clearAllBlackSwans,
@@ -686,4 +688,68 @@ test('v2.1.4 audit: all-cash rate immunity, zero-remaining runway guard, solo ru
   assert.equal(mbRate.score, mbBase.score);
   assert.ok(mbRateVm.display.rateSub.includes('无商贷'));
   assert.deepEqual(mbRate, mpCore.computeConfidenceScore(mbRateInput));
+});
+
+test('Step 1: fair-weather de-illusion, severeHint surfacing, off-balance risk toggles & upgraded AI prompt', () => {
+  // 1. Fair-weather check (chill_pro has no active debuffs, high score >= 75)
+  const calmPro = { ...DEFAULT_INPUT, ...PERSONA_DECK[3].patch };
+  const calmConf = computeConfidenceScore(calmPro);
+  assert.equal(calmConf.ok, true);
+  assert.equal(calmConf.isFairWeather, true);
+  assert.ok(!calmConf.roast.includes('哪怕挨一记职场暴击也能淡定续命'), 'must not claim shock survival in fair weather');
+  assert.ok(calmConf.roast.includes('顺风初筛'), 'fair-weather roast must frame as preliminary fair-weather check');
+  assert.equal(calmConf.meters[2].hint, '未叠黑天鹅（顺风初筛）');
+  assert.ok(calmConf.mbtiTag.includes('顺风未压测'), 'fair-weather MBTI A must surface untested status');
+  assert.ok(calmConf.severeHint.includes('极端断收'), 'must surface pSevere summary');
+  assert.equal(calmConf.offBalanceRiskCount, 0);
+  assert.equal(calmConf.offBalanceWarning, '');
+
+  // When a Black Swan is enabled and survived, isFairWeather flips false and resilience hint/MBTI reflect tested status
+  const testedInput = applyBlackSwanCard(calmPro, 'rate').nextInput;
+  const testedConf = computeConfidenceScore(testedInput);
+  assert.equal(testedConf.isFairWeather, false);
+  assert.equal(testedConf.meters[2].hint, '36月稳住不破防');
+  assert.ok(testedConf.mbtiTag.includes('抗造'));
+  assert.ok(!testedConf.mbtiTag.includes('顺风未压测'));
+
+  // 2. Off-balance-sheet risk toggles
+  assert.equal(OFF_BALANCE_RISK_ITEMS.length, 4);
+  const flagged = {
+    ...calmPro,
+    riskOtherDebts: true,
+    riskVolatileCash: true,
+    riskSwapOldHome: false,
+    riskRolloverDebt: true,
+  };
+  const activeRisks = getActiveOffBalanceRisks(flagged);
+  assert.equal(activeRisks.length, 3);
+  const flaggedConf = computeConfidenceScore(flagged);
+  assert.equal(flaggedConf.offBalanceRiskCount, 3);
+  assert.ok(flaggedConf.offBalanceWarning.includes('3 项表外结构性风险'));
+  assert.ok(flaggedConf.offBalanceWarning.includes('存量其他负债'));
+  assert.deepEqual(flaggedConf, mpCore.computeConfidenceScore(flagged));
+
+  // Share query round-trip preserves all 4 off-balance risk toggles
+  const qs = encodeShareQuery(flagged);
+  const decoded = decodeShareQuery(qs);
+  assert.equal(decoded.riskOtherDebts, true);
+  assert.equal(decoded.riskVolatileCash, true);
+  assert.equal(decoded.riskSwapOldHome, false);
+  assert.equal(decoded.riskRolloverDebt, true);
+
+  // 3. Upgraded AI prompt includes provenance tags, checked risks, pSevere, and dual deliverables
+  const webPrompt = buildAiSkillPrompt(flagged, null, { platform: 'web' });
+  const mpPrompt = buildAiSkillPrompt(flagged, null, { platform: 'miniprogram' });
+  assert.ok(webPrompt.includes('[USER_EXACT]'));
+  assert.ok(webPrompt.includes('[MODEL_ASSUMPTION]'));
+  assert.ok(webPrompt.includes('[UNKNOWN]'));
+  assert.ok(webPrompt.includes('已勾选的表外结构性风险'));
+  assert.ok(webPrompt.includes('存在车贷/消费贷/经营贷等存量非房贷负债'));
+  assert.ok(webPrompt.includes('手头现金中包含股票/基金等波动资产'));
+  assert.ok(webPrompt.includes('先息后本或 3–5 年需续贷'));
+  assert.ok(webPrompt.includes('极端断收'));
+  assert.ok(webPrompt.includes('五维自由度规划'));
+  assert.ok(webPrompt.includes('风险修正底气分'));
+  assert.ok(!mpPrompt.includes('http://') && !mpPrompt.includes('https://') && !mpPrompt.includes('github.com'));
+  assert.equal(mpPrompt, mpCore.buildAiSkillPrompt(flagged, null, { platform: 'miniprogram' }));
 });

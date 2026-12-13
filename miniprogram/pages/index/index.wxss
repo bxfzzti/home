@@ -1590,6 +1590,94 @@
 
 .mt-12 { margin-top: 12rpx; }
 
+.score-scope-note {
+  display: block;
+  margin-top: -4rpx;
+  margin-bottom: 12rpx;
+  font-size: 21rpx;
+  font-weight: 800;
+  opacity: 0.8;
+}
+
+.hero-off-balance-alert {
+  margin-top: 16rpx;
+  padding: 14rpx 18rpx;
+  background-color: #FFF4E5;
+  color: #7A2E00;
+  border: 3rpx solid #141414;
+  border-radius: 16rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.severe-hint-box {
+  margin-top: 16rpx;
+  padding: 14rpx 18rpx;
+  background-color: #F4F7FF;
+  color: #1F2E5A;
+  border: 3rpx solid #141414;
+  border-radius: 16rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.off-balance-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.risk-check-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 18rpx;
+  background-color: #FFFDF5;
+  border: 4rpx solid #141414;
+  border-radius: 20rpx;
+  box-shadow: 5rpx 5rpx 0 #141414;
+}
+
+.risk-check-card.is-on {
+  background-color: #FFF0DF;
+  box-shadow: 5rpx 5rpx 0 #FF5C77;
+}
+
+.risk-check-pill {
+  padding: 4rpx 14rpx;
+  font-size: 20rpx;
+  font-weight: 900;
+  border-radius: 999rpx;
+  border: 2rpx solid #141414;
+  background-color: #FFF6E0;
+  color: #141414;
+}
+
+.risk-check-pill.on {
+  background-color: #FF5C77;
+  color: #FFFFFF;
+}
+
+.off-balance-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 16rpx 18rpx;
+  background-color: #FFF0DF;
+  border: 3rpx solid #141414;
+  border-radius: 16rpx;
+}
+
+.off-balance-warning-text {
+  font-size: 23rpx;
+  font-weight: 800;
+  color: #7A2E00;
+  line-height: 1.5;
+}
+
 .footer {
   text-align: center;
   padding: 20rpx 12rpx 10rpx;

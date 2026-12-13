@@ -6,6 +6,7 @@ import {
   PERSONA_DECK,
   BLACK_SWAN_CARDS,
   BUFF_CARDS,
+  OFF_BALANCE_RISK_ITEMS,
   buildViewModel,
   buildBudgetGuide,
   buildCompareSnapshot,
@@ -20,8 +21,8 @@ import {
   computeConfidenceScore,
   estimateFundOffsetPresets,
   formatYuan,
-} from './ledger-core.mjs?v=20261212b';
-import { AppleSpring, prefersReducedMotion } from './spring.mjs?v=20261212b';
+} from './ledger-core.mjs?v=20261213';
+import { AppleSpring, prefersReducedMotion } from './spring.mjs?v=20261213';
 
 const CUSTOM_PERSONAS_KEY = 'ffp_custom_personas_v1';
 const COMPARE_STORAGE_KEY = 'ffp_home_compare_v9';
@@ -46,6 +47,7 @@ const ARENA_DIFF_KEYS = [
   'oneOffOn', 'oneOffAmt', 'oneOffMonth', 'rateOn', 'rateHike', 'rateMonth',
   'type', 'method', 'years', 'bankRate', 'fundRate', 'fund',
   'primaryInc', 'spouseInc', 'mandatory', 'flex',
+  'riskOtherDebts', 'riskVolatileCash', 'riskSwapOldHome', 'riskRolloverDebt',
 ];
 
 const TONE_PALETTE = {
@@ -908,9 +910,17 @@ function renderArena({ animateScore = true, banner = null, shake = false } = {})
   el('heroMbtiTag').textContent = conf.mbtiTag;
   el('heroSafeMaxTag').textContent = `安全上限 ≈ ${vm.result.safeMaxPrice}万`;
 
-  el('roastShockCnt').textContent = conf.activeDebuffCount > 0 ? `已叠 ${conf.activeDebuffCount} 项黑天鹅` : '当前顺风局';
+  el('roastShockCnt').textContent = conf.activeDebuffCount > 0 ? `已叠 ${conf.activeDebuffCount} 项黑天鹅` : '顺风初筛（未叠黑天鹅）';
   el('roastBody').textContent = conf.roast;
   el('roastRx').textContent = `💡 ${conf.prescription}`;
+
+  const heroOffAlert = el('heroOffBalanceAlert');
+  if (heroOffAlert) {
+    heroOffAlert.hidden = !conf.offBalanceWarning;
+    if (conf.offBalanceWarning) {
+      heroOffAlert.textContent = `⚠️ ${conf.offBalanceWarning}`;
+    }
+  }
 
   // 3 KPI tiles
   const isPrincipal = app.form.method === 'principal';
@@ -1018,6 +1028,14 @@ function renderArena({ animateScore = true, banner = null, shake = false } = {})
     capBox.textContent = `⚠️ 底线封顶：${conf.capReason}（四维原分 ${conf.rawScore} → 实得 ${conf.score}）`;
   }
 
+  const severeBox = el('severeHintBox');
+  if (severeBox) {
+    severeBox.hidden = !conf.severeHint;
+    if (conf.severeHint) {
+      severeBox.textContent = `🧊 极端断收参考：${conf.severeHint}`;
+    }
+  }
+
   // 36-month chart & verdicts
   drawCashChart(vm.chart, conf.activeDebuffCount);
   updateScrubBar(vm.chart);
@@ -1040,6 +1058,42 @@ function renderArena({ animateScore = true, banner = null, shake = false } = {})
 
   // PK Arena
   renderPkList();
+
+  // Off-balance-sheet risk checklist
+  const offBadge = el('offBalanceBadge');
+  if (offBadge) {
+    offBadge.textContent = `${conf.offBalanceRiskCount} / ${OFF_BALANCE_RISK_ITEMS.length}`;
+    offBadge.className = `mini-pop-btn nowrap ${conf.offBalanceRiskCount > 0 ? 'is-violet' : 'is-cream'}`;
+  }
+  const offGrid = el('offBalanceGrid');
+  if (offGrid) {
+    offGrid.replaceChildren(
+      ...OFF_BALANCE_RISK_ITEMS.map((item) => {
+        const checked = Boolean(app.form[item.key]);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `risk-check-card ${checked ? 'is-on' : ''}`;
+        btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
+        btn.innerHTML = `
+          <div class="row-between align-center">
+            <span class="card-emoji">${item.emoji}</span>
+            <span class="risk-check-pill ${checked ? 'on' : ''}">${checked ? '已勾选' : '存在'}</span>
+          </div>
+          <div class="card-name">${escapeHtml(item.title)}</div>
+          <div class="card-desc">${escapeHtml(item.desc)}</div>
+        `;
+        btn.addEventListener('click', () => handleToggleOffBalanceRisk(item.key));
+        return btn;
+      })
+    );
+  }
+  const offWarn = el('offBalanceWarning');
+  if (offWarn) {
+    offWarn.hidden = !conf.offBalanceWarning;
+    if (conf.offBalanceWarning) {
+      el('offBalanceWarningText').textContent = `⚠️ ${conf.offBalanceWarning}`;
+    }
+  }
 
   // AI Drawer
   el('aiInlineDrawer').hidden = !app.aiDrawerOpen;
@@ -1097,6 +1151,11 @@ function renderPkList() {
 // ================================================================
 // ARENA GAMEPLAY HANDLERS
 // ================================================================
+function handleToggleOffBalanceRisk(key) {
+  app.form[key] = !app.form[key];
+  renderArena({ animateScore: false });
+}
+
 function handleTapBlackSwan(cardId) {
   const meta = BLACK_SWAN_CARDS.find((c) => c.id === cardId);
   const prevActive = app.lastConf && app.lastConf.activeDebuffs ? app.lastConf.activeDebuffs : [];
@@ -1789,6 +1848,14 @@ function bindEvents() {
     app.aiDrawerOpen = !app.aiDrawerOpen;
     el('aiInlineDrawer').hidden = !app.aiDrawerOpen;
   });
+  const btnJumpToAi = el('btnJumpToAi');
+  if (btnJumpToAi) {
+    btnJumpToAi.addEventListener('click', () => {
+      app.aiDrawerOpen = true;
+      el('aiInlineDrawer').hidden = false;
+      el('aiInlineDrawer').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
   el('inCurrentRent').addEventListener('input', (e) => { app.form.currentRent = e.target.value; });
   el('inAnnualBonus').addEventListener('input', (e) => { app.form.annualBonus = e.target.value; });
   el('btnCopyAiPrompt').addEventListener('click', () => {

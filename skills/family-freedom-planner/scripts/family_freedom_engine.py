@@ -63,6 +63,122 @@ def mortgage_payment(principal: float, annual_rate: float, years: float) -> floa
     return n(principal * (r / denominator))
 
 
+def remaining_mortgage_balance(principal: float, annual_rate: float, years: float, months_paid: int) -> float:
+    """Exact remaining principal after `months_paid` equal-payment (annuity) installments."""
+    principal, annual_rate, years = n(principal), n(annual_rate), n(years)
+    if type(months_paid) is not int or months_paid < 0:
+        raise ValueError("months_paid must be a non-negative integer")
+    months = int(round(n(years * 12)))
+    if months < 1 or not math.isclose(years * 12, months, rel_tol=0, abs_tol=1e-7):
+        raise ValueError("term must contain a positive whole number of months")
+    if months_paid == 0 or principal == 0:
+        return principal
+    if months_paid >= months:
+        return 0.0
+    if annual_rate == 0:
+        return max(0.0, principal * (1.0 - months_paid / months))
+    r = annual_rate / 12
+    if r == 0:
+        return max(0.0, principal * (1.0 - months_paid / months))
+    log1p_r = math.log1p(r)
+    paid_fraction = math.expm1(months_paid * log1p_r) / math.expm1(months * log1p_r)
+    return max(0.0, principal * (1.0 - paid_fraction))
+
+
+def liquidate_investments(investments_balance: float, gross_amount: float, haircut_pct: float) -> dict:
+    """Model stressed liquidation of volatile equity/fund investments with an explicit haircut."""
+    balance = n(investments_balance)
+    gross = n(gross_amount)
+    haircut = n(haircut_pct)
+    if haircut > 1.0:
+        raise ValueError("haircut_pct must be between 0 and 1")
+    if gross > balance + 1e-6:
+        raise ValueError("liquidation gross_amount cannot exceed available investments balance")
+    net_proceeds = round(gross * (1.0 - haircut), 2)
+    haircut_loss = round(gross - net_proceeds, 2)
+    return {
+        "gross_amount": round(gross, 2),
+        "haircut_pct": haircut,
+        "haircut_loss": haircut_loss,
+        "net_proceeds": net_proceeds,
+        "remaining_investments": round(max(0.0, balance - gross), 2),
+    }
+
+
+def evaluate_risk_protection(
+    risk_protection: dict,
+    *,
+    total_debt: float,
+    stable_income: float,
+    low_risk_assets: float,
+    monthly_mandatory: float,
+    net_worth: float,
+) -> dict:
+    """Evaluate insurance coverage gaps and contingent liabilities (eldercare, guarantees)."""
+    rp = mapping(risk_protection, "risk_protection")
+    term_life = None if rp.get("term_life_coverage") is None else n(rp["term_life_coverage"])
+    ci = None if rp.get("critical_illness_coverage") is None else n(rp["critical_illness_coverage"])
+    med_ok = rp.get("medical_insurance_adequate")
+    if med_ok is not None and type(med_ok) is not bool:
+        raise ValueError("risk_protection.medical_insurance_adequate must be boolean or null")
+    elder_annual = None if rp.get("eldercare_annual_obligation") is None else n(rp["eldercare_annual_obligation"])
+    elder_reserve = (
+        None if rp.get("eldercare_emergency_reserve_needed") is None else n(rp["eldercare_emergency_reserve_needed"])
+    )
+    guarantees = None if rp.get("external_guarantees") is None else n(rp["external_guarantees"])
+    other_cont = None if rp.get("other_contingent_liabilities") is None else n(rp["other_contingent_liabilities"])
+
+    rec_term_life = max(total_debt, 5.0 * stable_income)
+    rec_ci = max(300000.0, 2.0 * stable_income) if stable_income > 0 else 0.0
+    term_life_gap = None if term_life is None else max(0.0, rec_term_life - term_life)
+    ci_gap = None if ci is None else max(0.0, rec_ci - ci)
+
+    total_contingent = (guarantees or 0.0) + (other_cont or 0.0)
+    adjusted_net_worth = net_worth - total_contingent
+    elder_res_amt = elder_reserve or 0.0
+    adjusted_runway = (
+        None if monthly_mandatory <= 0 else max(0.0, low_risk_assets - elder_res_amt) / monthly_mandatory
+    )
+
+    flags = []
+    if term_life is None:
+        flags.append("UNKNOWN_TERM_LIFE_COVERAGE")
+    elif term_life_gap > 0:
+        flags.append("TERM_LIFE_GAP")
+    if ci is None:
+        flags.append("UNKNOWN_CRITICAL_ILLNESS_COVERAGE")
+    elif ci_gap > 0:
+        flags.append("CRITICAL_ILLNESS_GAP")
+    if med_ok is None:
+        flags.append("UNKNOWN_MEDICAL_INSURANCE")
+    elif med_ok is False:
+        flags.append("MEDICAL_INSURANCE_INADEQUATE")
+    if total_contingent > 0:
+        flags.append("CONTINGENT_LIABILITY_EXPOSURE")
+    if elder_res_amt > 0:
+        flags.append("ELDERCARE_RESERVE_PRESSURE")
+
+    return {
+        "term_life_coverage": term_life,
+        "recommended_term_life_floor": round(rec_term_life, 2),
+        "term_life_gap": None if term_life_gap is None else round(term_life_gap, 2),
+        "critical_illness_coverage": ci,
+        "recommended_critical_illness_floor": round(rec_ci, 2),
+        "critical_illness_gap": None if ci_gap is None else round(ci_gap, 2),
+        "medical_insurance_adequate": med_ok,
+        "eldercare_annual_obligation": elder_annual,
+        "eldercare_emergency_reserve_needed": elder_reserve,
+        "external_guarantees": guarantees,
+        "other_contingent_liabilities": other_cont,
+        "total_contingent_liabilities": round(total_contingent, 2),
+        "adjusted_net_worth_after_guarantees": round(adjusted_net_worth, 2),
+        "adjusted_runway_months_after_eldercare_reserve": (
+            None if adjusted_runway is None else round(adjusted_runway, 4)
+        ),
+        "protection_gaps_flagged": flags,
+    }
+
+
 def baseline(state: dict) -> dict:
     validate_calculation_state(state)
     mapping(state, "state")
@@ -116,7 +232,7 @@ def baseline(state: dict) -> dict:
     lock_ratio = (None if net_worth <= 0 or not lock_known
                   else min(max(locked_equity / net_worth, 0), 1))
 
-    return {
+    result = {
         "stable_income_annual": stable_income,
         "annual_spend": annual_spend,
         "mandatory_cashflow_annual": mandatory,
@@ -134,6 +250,16 @@ def baseline(state: dict) -> dict:
         "high_income_dependency": dependency,
         "property_lock_ratio": lock_ratio,
     }
+    if state.get("risk_protection") is not None:
+        result["risk_protection_summary"] = evaluate_risk_protection(
+            state["risk_protection"],
+            total_debt=total_debt,
+            stable_income=stable_income,
+            low_risk_assets=cash + low_risk,
+            monthly_mandatory=monthly_mandatory,
+            net_worth=net_worth,
+        )
+    return result
 
 
 def sell_and_rent(case: dict) -> dict:
@@ -149,18 +275,23 @@ def sell_and_rent(case: dict) -> dict:
     friction = n(case.get("moving_and_other_friction"))
 
     net_sale = sale_price - home_debt - tx
-    if net_sale < 0:
-        raise ValueError("net sale proceeds are negative in this simplified model")
+    is_underwater = net_sale < 0
+    underwater_deficit = max(0.0, -net_sale)
 
-    future_value = net_sale * ((1 + low_risk_return) ** wait_years)
-    investment_gain = future_value - net_sale
+    if net_sale > 0:
+        future_value = net_sale * ((1 + low_risk_return) ** wait_years)
+        investment_gain = future_value - net_sale
+    else:
+        investment_gain = 0.0
     rent_cost = monthly_rent * 12 * wait_years
     avoided_interest = home_debt * loan_rate * wait_years
-    wait_net_cost = rent_cost - investment_gain - avoided_interest + friction
+    wait_net_cost = rent_cost - investment_gain - avoided_interest + friction + underwater_deficit
     breakeven = None if sale_price <= 0 else wait_net_cost / sale_price
 
     return {
         "net_sale_proceeds": net_sale,
+        "is_underwater": is_underwater,
+        "underwater_deficit": underwater_deficit,
         "investment_gain": investment_gain,
         "rent_cost": rent_cost,
         "avoided_interest": avoided_interest,

@@ -50,6 +50,13 @@
                   "type": "number",
                   "minimum": 0.08333333333333333,
                   "maximum": 100
+                },
+                "rate_type": {
+                  "enum": [
+                    "COMMERCIAL",
+                    "PROVIDENT_FUND",
+                    "FIXED"
+                  ]
                 }
               },
               "required": [
@@ -123,6 +130,61 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1200
+          },
+          "refinances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "debt_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "confirmed_refinance_amount": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "annual_payment_after_refinance": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "due_month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1200
+                }
+              },
+              "required": [
+                "debt_id",
+                "confirmed_refinance_amount",
+                "annual_payment_after_refinance",
+                "due_month"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "investment_liquidation": {
+            "type": "object",
+            "properties": {
+              "gross_amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "haircut_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "gross_amount",
+              "haircut_pct"
+            ],
+            "additionalProperties": false
+          },
+          "provident_fund_offset_annual": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "additionalProperties": false,
@@ -205,6 +267,35 @@
                 "type": "number",
                 "minimum": 0
               }
+            },
+            "investment_haircut_pct": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rate_repricing": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1200
+                },
+                "commercial_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                },
+                "fund_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                }
+              },
+              "required": [
+                "month"
+              ],
+              "additionalProperties": false
             },
             "assumptions": {
               "type": "array",
@@ -292,6 +383,35 @@
                 "minimum": 0
               }
             },
+            "investment_haircut_pct": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rate_repricing": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1200
+                },
+                "commercial_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                },
+                "fund_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                }
+              },
+              "required": [
+                "month"
+              ],
+              "additionalProperties": false
+            },
             "assumptions": {
               "type": "array",
               "items": {
@@ -377,6 +497,35 @@
                 "type": "number",
                 "minimum": 0
               }
+            },
+            "investment_haircut_pct": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rate_repricing": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1200
+                },
+                "commercial_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                },
+                "fund_rate_delta": {
+                  "type": "number",
+                  "minimum": -0.2,
+                  "maximum": 0.5
+                }
+              },
+              "required": [
+                "month"
+              ],
+              "additionalProperties": false
             },
             "assumptions": {
               "type": "array",

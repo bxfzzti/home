@@ -42,6 +42,10 @@ export const DEFAULT_INPUT = Object.freeze({
   rateMonth: 1,
   currentRent: '',
   annualBonus: '',
+  riskOtherDebts: false,
+  riskVolatileCash: false,
+  riskSwapOldHome: false,
+  riskRolloverDebt: false,
 });
 
 export const LOAN_TYPES = Object.freeze([
@@ -105,9 +109,23 @@ const SHARE_KEYS = [
   'rateOn',
   'rateHike',
   'rateMonth',
+  'riskOtherDebts',
+  'riskVolatileCash',
+  'riskSwapOldHome',
+  'riskRolloverDebt',
 ];
 
-const BOOL_KEYS = new Set(['lockReserveToDown', 'careerOn', 'eduOn', 'oneOffOn', 'rateOn']);
+const BOOL_KEYS = new Set([
+  'lockReserveToDown',
+  'careerOn',
+  'eduOn',
+  'oneOffOn',
+  'rateOn',
+  'riskOtherDebts',
+  'riskVolatileCash',
+  'riskSwapOldHome',
+  'riskRolloverDebt',
+]);
 
 function addCommas(intPart) {
   return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -950,6 +968,7 @@ export function buildSummaryText(rawInput, vmOrResult, options = {}) {
 export function buildAiSkillPrompt(rawInput, vmOrResult, options = {}) {
   const vm = vmOrResult && vmOrResult.display ? vmOrResult : buildViewModel(rawInput);
   const { input, display, result } = vm;
+  const conf = vm && vm.ok ? computeConfidenceScore(input, vm) : null;
   const includeUrl = options.platform !== 'miniprogram';
   const activeShocks = [];
   if (input.careerOn) activeShocks.push(display ? display.careerSub : '降薪/失业');
@@ -957,31 +976,67 @@ export function buildAiSkillPrompt(rawInput, vmOrResult, options = {}) {
   if (input.oneOffOn) activeShocks.push(display ? display.oneOffSub : '大额支出');
   if (input.rateOn) activeShocks.push(display ? display.rateSub : '房贷利率上浮');
 
+  const offBalanceRisks = getActiveOffBalanceRisks(input);
   const rentStr = String(input.currentRent != null ? input.currentRent : '').trim();
   const bonusStr = String(input.annualBonus != null ? input.annualBonus : '').trim();
 
   const totalLoanWan = Math.max(0, Number(input.price) - Number(input.down));
   const actualFundWan = result ? Math.round((result.fund / 10000) * 100) / 100 : Math.min(totalLoanWan, Math.max(0, Number(input.fund) || 0));
+  const totalIncWan = Number(((Number(input.primaryInc) || 0) + (Number(input.spouseInc) || 0)).toFixed(2));
+  const totalExpWan = Number(((Number(input.mandatory) || 0) + (Number(input.flex) || 0)).toFixed(2));
+  const pSevere = result && result.paths && result.paths[2] ? result.paths[2] : null;
+  const severeSummary = pSevere
+    ? pSevere.breach === null
+      ? `极端断收（零收入+仅留固定支出）：36个月内未破底线，3年后余钱 ${formatWan(pSevere.ending)}`
+      : pSevere.breach === 0
+        ? `极端断收（零收入+仅留固定支出）：买后即破底线，3年后余钱 ${formatWan(pSevere.ending)}`
+        : `极端断收（零收入+仅留固定支出）：第 ${pSevere.breach} 个月破底线，3年后余钱 ${formatWan(pSevere.ending)}`
+    : '';
+
+  const unknownGaps = [];
+  if (!input.riskOtherDebts) unknownGaps.push('存量非房贷负债（车贷/消费贷/经营贷）');
+  if (!input.riskVolatileCash) unknownGaps.push('现金与波动投资资产拆分');
+  if (!input.riskSwapOldHome) unknownGaps.push('旧房置换/估值与净回款');
+  if (!input.riskRolloverDebt) unknownGaps.push('先息后本/3–5年续贷到期日');
+  unknownGaps.push('商业保险保障缺口（寿险/重疾/医疗）');
+  unknownGaps.push('父母养老医疗兜底与对外担保等或有负债');
 
   const lines = [
     includeUrl
-      ? '请加载家庭重大决策规划助手（family-freedom-planner Skill，开源仓库 github.com/bxfzzti/home，路径 skills/family-freedom-planner），完整读取 SKILL.md 后基于我下方刚算出的买房数据帮我做 3–10 年深度规划：'
-      : '请用「家庭重大决策规划助手（family-freedom-planner）」的渐进问诊与多维压力测试框架，基于我下方刚算出的买房数据帮我做 3–10 年深度分析：',
+      ? '请加载家庭重大决策规划助手（family-freedom-planner Skill，开源仓库 github.com/bxfzzti/home，路径 skills/family-freedom-planner），完整读取 SKILL.md 与 ADAPTIVE_INTAKE.md 后，基于我下方刚算出的买房初筛数据帮我做 3–10 年深度规划：'
+      : '请用「家庭重大决策规划助手（family-freedom-planner）」的渐进问诊（ADAPTIVE_INTAKE）与多维压力测试框架，基于我下方刚算出的买房初筛数据帮我做 3–10 年深度分析：',
     '',
-    '【我的当前测算数据】',
-    `- 房屋总价：${input.price} 万元，首付：${input.down} 万元，贷款：${totalLoanWan} 万元（${input.type === 'bank' ? '纯商贷' : input.type === 'fund' ? '纯公积金' : `组合贷，其中公积金 ${actualFundWan} 万`}）`,
-    `- 期限与利率：${input.years} 年，${input.method === 'annuity' ? '等额本息' : '等额本金'}，${input.type === 'bank' ? `商贷 ${input.bankRate}%` : input.type === 'fund' ? `公积金 ${input.fundRate}%` : `商贷 ${input.bankRate}% / 公积金 ${input.fundRate}%`}`,
+    '【一、已确认基础测算数据（数据来源标注）】',
+    `- [USER_EXACT] 房屋总价：${input.price} 万元，首付：${input.down} 万元，贷款：${totalLoanWan} 万元（${input.type === 'bank' ? '纯商贷' : input.type === 'fund' ? '纯公积金' : `组合贷，其中公积金 ${actualFundWan} 万`}）`,
+    `- [USER_EXACT] 期限与利率：${input.years} 年，${input.method === 'annuity' ? '等额本息' : '等额本金'}，${input.type === 'bank' ? `商贷 ${input.bankRate}%` : input.type === 'fund' ? `公积金 ${input.fundRate}%` : `商贷 ${input.bankRate}% / 公积金 ${input.fundRate}%`}`,
     display
-      ? `- 当前测算月供：${display.monthlyText} 元/月${input.fundOffset > 0 ? `（含每月公积金冲还贷 ${input.fundOffset} 万，实掏 ${display.effectiveMonthlyText} 元）` : ''}，买完手里还剩：${display.remainingText}，断收可撑：${display.runwayText}，安全看房总价上限约：${result ? result.safeMaxPrice : 0} 万`
+      ? `- [USER_EXACT] 当前测算月供：${display.monthlyText} 元/月${input.fundOffset > 0 ? `（含每月公积金冲还贷 ${input.fundOffset} 万，实掏 ${display.effectiveMonthlyText} 元）` : ''}，买完手里还剩：${display.remainingText}，断收可撑：${display.runwayText}，安全看房总价上限约：${result ? result.safeMaxPrice : 0} 万`
       : '',
-    `- 手头可用现金：${input.cash} 万元，税费与装修预算：${input.extra} 万元，想留应急底线：${input.reserve} 万元`,
-    `- 家庭税后月收入：主收入 ${input.primaryInc} 万/月 + 伴侣/其他 ${input.spouseInc} 万/月`,
-    `- 每月其他支出（不含新房贷）：固定支出 ${input.mandatory} 万/月 + 浮动支出 ${input.flex} 万/月`,
-    rentStr ? `- 当前租房月租金（供租买机会成本对比）：${rentStr} 元/月` : '',
-    bonusStr ? `- 年终奖 / 年度固定大额收支参考：${bonusStr} 万元/年` : '',
-    `- 我关注的风险场景：${activeShocks.length ? activeShocks.join('；') : '暂无额外叠加，请帮我识别潜在盲区'}`,
+    `- [USER_EXACT] 手头可用现金：${input.cash} 万元，税费与装修预算：${input.extra} 万元，想留应急底线：${input.reserve} 万元`,
+    `- [USER_EXACT] 家庭税后月收入合计：${totalIncWan} 万/月；每月其他支出合计（不含新房贷）：${totalExpWan} 万/月`,
+    `- [MODEL_ASSUMPTION] 收入与支出拆分（可能继承自人设默认比例，请核实）：主收入 ${input.primaryInc} 万/月 + 伴侣/其他 ${input.spouseInc} 万/月；固定支出 ${input.mandatory} 万/月 + 浮动支出 ${input.flex} 万/月`,
+    rentStr ? `- [USER_EXACT] 当前租房月租金（供租买机会成本对比）：${rentStr} 元/月` : '- [UNKNOWN] 当前租房月租金未填',
+    bonusStr ? `- [USER_EXACT] 年终奖 / 年度固定大额收支参考：${bonusStr} 万元/年` : '- [UNKNOWN] 年终奖与年度大额支出未填',
     '',
-    '请先复述已知事实与潜在矛盾，每轮最多补充问 3 个关键项（如是否涉及卖旧买新、孩子年龄与学区、职业拐点等），帮我把「买不买得起」和「值不值得买」一起算清，做正常/压力/严重情景与多套可行方案对比，不要直接替我拍板买卖。',
+    '【二、浅层压力初筛与极端情景】',
+    conf
+      ? `- [MODEL_ASSUMPTION] 初步现金流底气分（仅含单笔新房贷）：${conf.score}/100（${conf.mbtiCode}·${conf.mbtiTitle}，${conf.isFairWeather ? '当前为顺风初筛、尚未叠加黑天鹅' : `已叠加 ${conf.activeDebuffCount} 项黑天鹅`}）`
+      : '',
+    `- [USER_EXACT] 已开启的浅层压力场景：${activeShocks.length ? activeShocks.join('；') : '暂无额外叠加（顺风局，请重点帮我做压力测试与盲区识别）'}`,
+    severeSummary ? `- [MODEL_ASSUMPTION] ${severeSummary}` : '',
+    '',
+    offBalanceRisks.length > 0
+      ? '【三、已勾选的表外结构性风险（高优先级排雷）】'
+      : '【三、表外风险自检与待核实盲区】',
+    offBalanceRisks.length > 0
+      ? offBalanceRisks.map((item) => `- [USER_EXACT] ⚠️ ${item.promptLabel}`).join('\n')
+      : '- [UNKNOWN] 用户未勾选 4 项表外风险标签（未勾选不代表不存在，仍需核实）',
+    `- [UNKNOWN] 待核实表外与保障盲区：${unknownGaps.join('；')}`,
+    '',
+    '【四、请按以下协议输出】',
+    '1. 先复述已知事实（区分 USER_EXACT 与 MODEL_ASSUMPTION）及已暴露的结构性矛盾。',
+    '2. 遵循渐进问诊（ADAPTIVE_INTAKE）：优先针对上述已勾选的高风险表外项与核心盲区，每轮最多补充追问 2–3 个最关键缺口。',
+    '3. 信息补齐后，请同时输出：(a) 正常/压力/严重三情景下的「五维自由度规划（现金流/资产负债/职业/教育/居住）」与多套可行方案对比；(b) 纳入全量资产负债、续贷到期、资产折价与保障缺口后的「风险修正底气分与扣分溯源」。不要直接替我拍板买卖。',
   ];
   return lines.filter((line) => line !== '').join('\n');
 }
@@ -1315,6 +1370,49 @@ export const BUFF_CARDS = Object.freeze([
   },
 ]);
 
+export const OFF_BALANCE_RISK_ITEMS = Object.freeze([
+  {
+    key: 'riskOtherDebts',
+    emoji: '💳',
+    title: '存量其他负债',
+    desc: '车贷 / 消费贷 / 经营贷或担保',
+    promptLabel: '存在车贷/消费贷/经营贷等存量非房贷负债',
+  },
+  {
+    key: 'riskVolatileCash',
+    emoji: '📉',
+    title: '现金含波动资产',
+    desc: '首付/应急钱含股票或基金',
+    promptLabel: '手头现金中包含股票/基金等波动资产（需做折价压力测试）',
+  },
+  {
+    key: 'riskSwapOldHome',
+    emoji: '🔄',
+    title: '涉及卖旧买新置换',
+    desc: '需先卖旧房回笼资金或怕折价',
+    promptLabel: '涉及卖旧买新置换（需核算旧房净回款、周期与负资产风险）',
+  },
+  {
+    key: 'riskRolloverDebt',
+    emoji: '⏳',
+    title: '先息后本 / 需续贷',
+    desc: '有 3–5 年内到期的大额续贷',
+    promptLabel: '存在先息后本或 3–5 年需续贷/过桥融资（需测续贷失败缺口）',
+  },
+]);
+
+export function getActiveOffBalanceRisks(rawInput) {
+  const p = normalizeInput(rawInput);
+  const list = [];
+  for (let i = 0; i < OFF_BALANCE_RISK_ITEMS.length; i++) {
+    const item = OFF_BALANCE_RISK_ITEMS[i];
+    if (p[item.key]) {
+      list.push(item);
+    }
+  }
+  return list;
+}
+
 function roundFundWan(val) {
   return Math.round(Math.max(0, val) * 100) / 100;
 }
@@ -1580,6 +1678,13 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
       activeDebuffs: [],
       activeBuffs: [],
       activeDebuffCount: 0,
+      isFairWeather: true,
+      severeBreach: null,
+      severeEnding: 0,
+      severeHint: '',
+      offBalanceRisks: [],
+      offBalanceRiskCount: 0,
+      offBalanceWarning: '',
     };
   }
 
@@ -1588,6 +1693,7 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
   const reserveYuan = (Number(input.reserve) || 0) * 10000;
   const pNormal = r.paths[0];
   const pStress = r.paths[1];
+  const pSevere = r.paths[2];
 
   // 1. Safety Cushion (0 - 35)
   let safety = 0;
@@ -1756,12 +1862,28 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
   }
 
   // 4-Letter Buy-House MBTI Code
+  const isFairWeather = activeDebuffs.length === 0;
   const ax1 = r.remaining >= reserveYuan && r.runwayMonths >= 12 ? 'S' : 'R';
   const ax2 = Number(input.spouseInc) > 0 && r.highIncDep < 75 ? 'D' : 'O';
   const ax3 = r.pmtShare <= 35 && r.monthlyNet >= 0 ? 'L' : 'H';
   const ax4 = pStress.breach === null && r.remaining >= reserveYuan ? 'A' : 'F';
   const mbtiCode = ax1 + ax2 + ax3 + ax4;
   const archetype = MBTI_ARCHETYPES[mbtiCode] || { title: '神秘买房人', tag: '稳住别慌' };
+  const mbtiTag = isFairWeather && ax4 === 'A' ? archetype.tag.replace('抗造', '顺风未压测') : archetype.tag;
+
+  const offBalanceRisks = getActiveOffBalanceRisks(input);
+  const offBalanceRiskCount = offBalanceRisks.length;
+  const offBalanceWarning =
+    offBalanceRiskCount > 0
+      ? `已勾选 ${offBalanceRiskCount} 项表外结构性风险（${offBalanceRisks.map((x) => x.title).join('、')}）：当前底气分仅按单笔新房贷现金流初筛，可能高估真实安全度，建议带数据做 AI 深度排雷。`
+      : '';
+
+  const severeHint =
+    pSevere.breach === null
+      ? `极端断收36个月未破底线（末期 ${formatWan(pSevere.ending)}）`
+      : pSevere.breach === 0
+        ? `极端断收买后即破底线（3年末 ${formatWan(pSevere.ending)}）`
+        : `极端断收第 ${pSevere.breach} 个月破底线（3年末 ${formatWan(pSevere.ending)}）`;
 
   // Sharp, empathetic roast & prescription
   const runwayStr = r.remaining <= 0 ? '0.0' : r.runwayMonths > 60 ? '60+' : r.runwayMonths.toFixed(1);
@@ -1818,14 +1940,18 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
         ? `单核扛房建议至少备足 18 个月断收应急金，别把现金全砸进首付。`
         : `虽然当前断收能撑 ${runwayStr} 个月，但单核收入依赖过高，建议继续压低月供占比或备足 24 个月以上安全垫。`;
   } else if (score >= 90) {
-    roast = `月供仅占收入 ${r.pmtShare}%，停薪还能躺平 ${runwayStr} 个月——售楼处看见你都得站起来鼓掌，主打一个顶级松弛！`;
-    prescription = activeDebuffs.length === 0
-      ? '这么稳？敢不敢点「🎲抽命运盲盒」叠加两张黑天鹅验验成色！'
-      : '连黑天鹅都砸不穿你的血条，这套方案可以闭眼安心谈价了。';
+    roast = isFairWeather
+      ? `顺风初筛下月供仅占收入 ${r.pmtShare}%，停薪可撑 ${runwayStr} 个月——单笔房贷现金流底气很足，但尚未经过降薪、利率或大账单实测。`
+      : `叠加 ${activeDebuffs.length} 项黑天鹅后月供仍仅占收入 ${r.pmtShare}%，停薪还能撑 ${runwayStr} 个月——连压力测试都砸不穿，主打一个硬核松弛！`;
+    prescription = isFairWeather
+      ? '顺风局过关！点「🎲抽命运盲盒」叠加两张黑天鹅，并在下方核对表外风险验验成色。'
+      : '连黑天鹅都砸不穿你的血条，这套方案可以安心谈价（别忘了核对表外负债与保障）。';
   } else if (score >= 75) {
-    roast = `口袋留得厚、月供咬得住，哪怕挨一记职场暴击也能淡定续命，属于买了能踏实睡整觉的狠人配置。`;
-    prescription = activeDebuffs.length === 0
-      ? '顺风局过关！点一下「🎲抽命运盲盒」，测测极端情况扛不扛得住。'
+    roast = isFairWeather
+      ? `顺风初筛下口袋留得住、月供咬得稳，初步现金流过关；但还没测过降薪、大账单或表外负债，别把顺风当稳赢。`
+      : `口袋留得厚、月供咬得住，扛住 ${activeDebuffs.length} 项黑天鹅后仍能淡定续命，属于经受住压力测试的稳健配置。`;
+    prescription = isFairWeather
+      ? '顺风局过关！点一下「🎲抽命运盲盒」，测测职场变故或大账单下扛不扛得住。'
       : `当前已扛住 ${activeDebuffs.length} 项黑天鹅考验，可以点「+ 存进PK擂台」对比下一套房。`;
   } else if (score >= 60) {
     roast = `能上车，但别飘！平时紧平衡刚好够花，最怕买完突然遇上降薪或大账单——先留好后路再签字。`;
@@ -1863,7 +1989,9 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
       pct: Math.round((resilience / 25) * 100),
       hint:
         pStress.breach === null
-          ? '36月稳住不破防'
+          ? isFairWeather
+            ? '未叠黑天鹅（顺风初筛）'
+            : '36月稳住不破防'
           : pStress.breach === 0
             ? '买后即破底线'
             : `第 ${pStress.breach} 月破防`,
@@ -1899,7 +2027,7 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
     tier,
     mbtiCode,
     mbtiTitle: archetype.title,
-    mbtiTag: archetype.tag,
+    mbtiTag,
     roast,
     prescription,
     meters,
@@ -1907,6 +2035,13 @@ export function computeConfidenceScore(rawInput, vmOrNull) {
     activeDebuffs,
     activeBuffs,
     activeDebuffCount: activeDebuffs.length,
+    isFairWeather,
+    severeBreach: pSevere.breach,
+    severeEnding: pSevere.ending,
+    severeHint,
+    offBalanceRisks,
+    offBalanceRiskCount,
+    offBalanceWarning,
   };
 }
 

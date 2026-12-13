@@ -36,7 +36,18 @@ def derive(state):
         annual_spend = base["annual_spend"] + option["spending_delta_annual"]
         housing = None
         loans = []
-        refinance_event = None
+        new_mortgage_loans = []
+        refinance_events = []
+        paid_off_debt_id = None
+        liq_info = None
+        if option.get("investment_liquidation") is not None:
+            liq_cfg = option["investment_liquidation"]
+            liq_info = engine.liquidate_investments(
+                state["assets"]["investments"],
+                liq_cfg["gross_amount"],
+                liq_cfg["haircut_pct"],
+            )
+            inflow += liq_info["net_proceeds"]
         if kind == "HOME_PURCHASE":
             for key in ("target_home_price", "down_payment", "transaction_costs",
                         "renovation_costs", "moving_costs"):
@@ -51,10 +62,12 @@ def derive(state):
                 payment = engine.mortgage_payment(loan["principal"], loan["annual_rate"], loan["years"])
                 principal += loan["principal"]
                 annual_spend += payment * 12
-                loans.append({**loan, "option_id": oid,
-                              "loan_structure": "FULLY_AMORTIZING_FIXED_TERM",
-                              "refinance_required": False, "balloon_payment": 0,
-                              "monthly_payment": payment})
+                loan_rec = {**loan, "option_id": oid,
+                            "loan_structure": "FULLY_AMORTIZING_FIXED_TERM",
+                            "refinance_required": False, "balloon_payment": 0,
+                            "monthly_payment": payment}
+                loans.append(loan_rec)
+                new_mortgage_loans.append(loan_rec)
             if not close(option["down_payment"] + principal, option["target_home_price"]):
                 raise ValueError(f"{oid}: price must equal down_payment plus all loan principals")
             rent = state["expenses"].get("annual_rent")
@@ -65,6 +78,8 @@ def derive(state):
                 raise ValueError("housing replacement exceeds reported annual spending")
             sale = option.get("sale")
             old_price = 0.0
+            raw_sale_net = 0.0
+            underwater_deficit = 0.0
             if sale:
                 home = home_by_id.get(sale["home_id"])
                 if not home or home["sellable_for_plan"] is not True:
@@ -72,96 +87,207 @@ def derive(state):
                 old_price = sale["sale_price"]
                 debt_id = home["linked_debt_id"]
                 payoff = 0 if debt_id is None else debt_by_id[debt_id]["balance"]
-                inflow = old_price - payoff - sale["transaction_costs"]
-                if inflow < 0:
-                    raise ValueError(f"{oid}: negative sale proceeds need a separately funded plan")
+                raw_sale_net = old_price - payoff - sale["transaction_costs"]
+                if raw_sale_net >= 0:
+                    inflow += raw_sale_net
+                else:
+                    underwater_deficit = -raw_sale_net
                 if debt_id:
+                    paid_off_debt_id = debt_id
                     annual_payment = debt_by_id[debt_id].get("annual_payment")
                     if annual_payment is None:
                         raise ValueError(f"{oid}: confirm annual_payment of debt being repaid")
                     annual_spend -= annual_payment
             outflow = (option["down_payment"] + option["transaction_costs"]
-                       + option["renovation_costs"] + option["moving_costs"])
+                       + option["renovation_costs"] + option["moving_costs"] + underwater_deficit)
             housing = {
                 "option_id": oid, "pre_purchase_liquid_assets": base["low_risk_assets"],
-                "cash_outlay": outflow, "sale_net_inflow": inflow,
+                "cash_outlay": outflow, "sale_net_inflow": raw_sale_net,
                 "post_purchase_liquid_assets": base["low_risk_assets"] + inflow - outflow,
                 "old_home_price": old_price, "target_home_price": option["target_home_price"],
                 "replacement_spread": option["target_home_price"] - old_price,
                 "down_payment": option["down_payment"], "total_loan_principal": principal}
+            if underwater_deficit > 0:
+                housing["underwater_sale_deficit"] = underwater_deficit
+            if liq_info is not None:
+                housing["investment_liquidation"] = liq_info
             if housing["post_purchase_liquid_assets"] < -.01:
                 raise ValueError(f"{oid}: down payment and purchase costs exceed available source funds")
         elif kind == "REFINANCE":
             if option["loans"]:
                 raise ValueError("refinance plan must use its existing debt_id")
-            debt = debt_by_id.get(option.get("debt_id"))
-            if not debt or debt.get("annual_payment") is None:
-                raise ValueError("refinance requires known debt and annual_payment")
-            engine.n(option.get("confirmed_refinance_amount"))
-            engine.n(option.get("annual_payment_after_refinance"))
-            decision_cashflow.month(option.get("due_month"), horizon, "due_month")
-            refinance_event = (debt, option["due_month"])
+            if option.get("refinances") and option.get("debt_id") is not None:
+                raise ValueError(f"{oid}: use either legacy debt_id or refinances array, not both")
+            if not option.get("refinances"):
+                debt = debt_by_id.get(option.get("debt_id"))
+                if not debt or debt.get("annual_payment") is None:
+                    raise ValueError("refinance requires known debt and annual_payment")
+                engine.n(option.get("confirmed_refinance_amount"))
+                engine.n(option.get("annual_payment_after_refinance"))
+                decision_cashflow.month(option.get("due_month"), horizon, "due_month")
+                refinance_events.append((
+                    debt,
+                    option["due_month"],
+                    option["confirmed_refinance_amount"],
+                    option["annual_payment_after_refinance"],
+                    True,
+                ))
         elif kind == "BUDGET":
             if option["loans"]:
                 raise ValueError("BUDGET cannot hide a loan; use HOME_PURCHASE or REFINANCE")
+
+        if option.get("refinances"):
+            seen_refi_debts = set()
+            for refi in option["refinances"]:
+                did = refi["debt_id"]
+                if did in seen_refi_debts:
+                    raise ValueError(f"{oid}: duplicate debt_id in refinances: {did}")
+                seen_refi_debts.add(did)
+                if paid_off_debt_id and did == paid_off_debt_id:
+                    raise ValueError(f"{oid}: cannot refinance debt already paid off by home sale: {did}")
+                debt = debt_by_id.get(did)
+                if not debt or debt.get("annual_payment") is None:
+                    raise ValueError(f"{oid}: refinance requires known debt and annual_payment ({did})")
+                engine.n(refi.get("confirmed_refinance_amount"))
+                engine.n(refi.get("annual_payment_after_refinance"))
+                decision_cashflow.month(refi.get("due_month"), horizon, "refinances.due_month")
+                refinance_events.append((
+                    debt,
+                    refi["due_month"],
+                    refi["confirmed_refinance_amount"],
+                    refi["annual_payment_after_refinance"],
+                    False,
+                ))
+
+        base_income = sum(sources.values())
+        new_loans_annual_payment = sum(x["monthly_payment"] * 12.0 for x in new_mortgage_loans)
+        pf_offset_base = (
+            engine.n(option["provident_fund_offset_annual"])
+            if option.get("provident_fund_offset_annual") is not None
+            else 0.0
+        )
+
+        def pf_offset_for_income(inc_annual, mortgage_annual_payment=None):
+            effective_pmt = new_loans_annual_payment if mortgage_annual_payment is None else max(0.0, mortgage_annual_payment)
+            if pf_offset_base <= 0 or effective_pmt <= 0:
+                return 0.0
+            ratio = min(1.0, max(0.0, inc_annual / base_income)) if base_income > 0 else 0.0
+            return min(effective_pmt, pf_offset_base * ratio)
+
         scenarios = {}
         for name, scenario in plan["scenarios"].items():
             def income(overrides):
                 if set(overrides) - set(sources):
                     raise ValueError("income overrides must refer to an existing income source")
                 return sum(overrides.get(key, value) for key, value in sources.items())
+            init_income = income(scenario["income_overrides"])
+            init_spend = max(0.0, annual_spend + scenario["spending_delta_annual"] - pf_offset_for_income(init_income))
             monthly_scenario = {
-                "income_annual": income(scenario["income_overrides"]),
-                "spending_annual": annual_spend + scenario["spending_delta_annual"],
+                "income_annual": init_income,
+                "spending_annual": init_spend,
                 "changes": [], "one_off_expenses": deepcopy(scenario["one_off_expenses"])}
+            extra_loss = 0.0
+            if liq_info is not None and scenario.get("investment_haircut_pct") is not None:
+                sc_haircut = engine.n(scenario["investment_haircut_pct"])
+                if sc_haircut > 1.0:
+                    raise ValueError("investment_haircut_pct must be between 0 and 1")
+                if sc_haircut > liq_info["haircut_pct"]:
+                    extra_loss = round(liq_info["gross_amount"] * (sc_haircut - liq_info["haircut_pct"]), 2)
+                    if extra_loss > 0:
+                        monthly_scenario["one_off_expenses"].append({"month": 1, "amount": extra_loss})
+
+            scenario_changes_by_month = {}
+            for change in sorted(scenario["changes"], key=lambda x: x["month"]):
+                at = decision_cashflow.month(change["month"], horizon, "change.month")
+                if at in scenario_changes_by_month:
+                    raise ValueError("combine scenario changes in the same month")
+                scenario_changes_by_month[at] = change
+
+            rep_month = None
+            repricing_annual_delta = 0.0
+            repricing = scenario.get("rate_repricing")
+            if repricing and new_mortgage_loans:
+                rep_month = decision_cashflow.month(repricing["month"], horizon, "rate_repricing.month")
+                comm_delta = repricing.get("commercial_rate_delta", 0.0)
+                fund_delta = repricing.get("fund_rate_delta", 0.0)
+                for ln in new_mortgage_loans:
+                    rtype = ln.get("rate_type", "COMMERCIAL")
+                    dr = fund_delta if rtype == "PROVIDENT_FUND" else (0.0 if rtype == "FIXED" else comm_delta)
+                    if dr != 0:
+                        months_total = int(round(ln["years"] * 12))
+                        months_paid = rep_month - 1
+                        if months_paid < months_total:
+                            rem_bal = engine.remaining_mortgage_balance(
+                                ln["principal"], ln["annual_rate"], ln["years"], months_paid
+                            )
+                            rem_years = (months_total - months_paid) / 12.0
+                            new_rate = max(0.0, ln["annual_rate"] + dr)
+                            new_pmt = engine.mortgage_payment(rem_bal, new_rate, rem_years)
+                            repricing_annual_delta += (new_pmt - ln["monthly_payment"]) * 12.0
+
+            refi_shifts = []
+            if refinance_events:
+                base_liquid_for_refi = base["low_risk_assets"] + inflow - outflow
+                base_one_off_total = sum(x["amount"] for x in scenario["one_off_expenses"]) + extra_loss
+                prior_refi_outflow = 0.0
+                for debt, at, default_confirmed, after_payment, is_legacy in sorted(
+                    refinance_events, key=lambda item: item[1]
+                ):
+                    amount = scenario["refinance_overrides"].get(debt["id"], default_confirmed)
+                    if amount > debt["balance"]:
+                        raise ValueError("confirmed refinancing cannot exceed modeled due principal")
+                    if name == "SEVERE" and amount != 0:
+                        raise ValueError("SEVERE refinancing must model failure (confirmed amount zero)")
+                    shortfall = debt["balance"] - amount
+                    monthly_scenario["one_off_expenses"].append(
+                        {"month": at, "amount": shortfall})
+                    adjustment = after_payment - debt["annual_payment"]
+                    if adjustment != 0:
+                        refi_shifts.append((at, adjustment))
+                    safe = max(0, base_liquid_for_refi - plan["protected_reserve"]
+                               - base_one_off_total - prior_refi_outflow)
+                    prior_refi_outflow += shortfall
+                    refi_loan_rec = {
+                        "option_id": oid,
+                        "loan_id": name if is_legacy else f"{debt['id']}:{name}",
+                        "principal_due_or_current_balance": debt["balance"],
+                        "confirmed_refinance_amount": amount,
+                        "safely_available_for_debt": safe,
+                        "refinance_gap": max(0, shortfall - safe),
+                        "scenario": "NO_REFINANCE" if amount == 0 else name,
+                        "compliance_status": "REQUIRES_VERIFICATION",
+                    }
+                    if not is_legacy:
+                        refi_loan_rec["debt_id"] = debt["id"]
+                        refi_loan_rec["due_month"] = at
+                    loans.append(refi_loan_rec)
+
+            event_months = set(scenario_changes_by_month.keys())
+            if rep_month is not None and repricing_annual_delta != 0:
+                event_months.add(rep_month)
+            for at, _ in refi_shifts:
+                event_months.add(at)
+
             income_overrides = dict(scenario["income_overrides"])
             delta = scenario["spending_delta_annual"]
             changes = {}
-            for change in sorted(scenario["changes"], key=lambda x: x["month"]):
-                at = decision_cashflow.month(change["month"], horizon, "change.month")
-                if at in changes:
-                    raise ValueError("combine scenario changes in the same month")
-                if "income_overrides" in change:
-                    income_overrides.update(change["income_overrides"])
-                if "spending_delta_annual" in change:
-                    delta = change["spending_delta_annual"]
-                changes[at] = {"month": at, "income_annual": income(income_overrides),
-                               "spending_annual": annual_spend + delta}
-            if refinance_event:
-                debt, at = refinance_event
-                amount = scenario["refinance_overrides"].get(
-                    debt["id"], option["confirmed_refinance_amount"])
-                if amount > debt["balance"]:
-                    raise ValueError("confirmed refinancing cannot exceed modeled due principal")
-                if name == "SEVERE" and amount != 0:
-                    raise ValueError("SEVERE refinancing must model failure (confirmed amount zero)")
-                monthly_scenario["one_off_expenses"].append(
-                    {"month": at, "amount": debt["balance"] - amount})
-                adjustment = option["annual_payment_after_refinance"] - debt["annual_payment"]
-                if at in changes:
-                    changes[at]["spending_annual"] += adjustment
-                else:
-                    prior_delta = scenario["spending_delta_annual"]
-                    prior_income = dict(scenario["income_overrides"])
-                    for change in sorted(scenario["changes"], key=lambda x: x["month"]):
-                        if change["month"] > at:
-                            break
-                        prior_delta = change.get("spending_delta_annual", prior_delta)
-                        prior_income.update(change.get("income_overrides", {}))
-                    changes[at] = {"month": at, "income_annual": income(prior_income),
-                                   "spending_annual": annual_spend + prior_delta + adjustment}
-                for month_value in changes:
-                    if month_value > at:
-                        changes[month_value]["spending_annual"] += adjustment
-                safe = max(0, base["low_risk_assets"] - plan["protected_reserve"]
-                           - sum(x["amount"] for x in scenario["one_off_expenses"]))
-                loans.append({"option_id": oid, "loan_id": name,
-                              "principal_due_or_current_balance": debt["balance"],
-                              "confirmed_refinance_amount": amount,
-                              "safely_available_for_debt": safe,
-                              "refinance_gap": max(0, debt["balance"] - amount - safe),
-                              "scenario": "NO_REFINANCE" if amount == 0 else name,
-                              "compliance_status": "REQUIRES_VERIFICATION"})
+            for m in sorted(event_months):
+                sc_change = scenario_changes_by_month.get(m)
+                if sc_change is not None:
+                    if "income_overrides" in sc_change:
+                        income_overrides.update(sc_change["income_overrides"])
+                    if "spending_delta_annual" in sc_change:
+                        delta = sc_change["spending_delta_annual"]
+                cur_inc = income(income_overrides)
+                active_repricing = repricing_annual_delta if (rep_month is not None and m >= rep_month) else 0.0
+                active_refi = sum(adj for rm, adj in refi_shifts if m >= rm)
+                active_mortgage_pmt = max(0.0, new_loans_annual_payment + active_repricing)
+                cur_spend = max(
+                    0.0,
+                    annual_spend + delta + active_repricing + active_refi
+                    - pf_offset_for_income(cur_inc, active_mortgage_pmt),
+                )
+                changes[m] = {"month": m, "income_annual": cur_inc, "spending_annual": cur_spend}
             monthly_scenario["changes"] = sorted(changes.values(), key=lambda x: x["month"])
             scenarios[name] = monthly_scenario
         case = {"initial_low_risk_assets": base["low_risk_assets"],
@@ -170,7 +296,8 @@ def derive(state):
                 "horizon_months": horizon, "scenarios": scenarios}
         cashflow = decision_cashflow.simulate(case)
         results.append({"option_id": oid, "kind": kind, "housing": housing,
-                        "loans": loans, "cashflow_input": case, "cashflow_result": cashflow})
+                        "loans": loans, "refinance_count": len(refinance_events),
+                        "cashflow_input": case, "cashflow_result": cashflow})
     return {"basis": "family_state.decision_plan", "options": results}
 
 
@@ -239,7 +366,7 @@ def step_outputs(state):
                            "spending_annual": case["spending_annual"],
                            "annual_net_cashflow": case["income_annual"] - case["spending_annual"],
                            "assumptions": plan["scenarios"][name]["assumptions"]}
-    has_refinance = any(item["kind"] == "REFINANCE" for item in options)
+    has_refinance = any(item["kind"] == "REFINANCE" or item.get("refinance_count", 0) > 0 for item in options)
     sources = state["income"]["stable_annual"]
     stress_overrides = plan["scenarios"]["STRESS"]["income_overrides"]
     reduced = sum(max(0, value - stress_overrides.get(key, value)) for key, value in sources.items())

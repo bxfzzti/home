@@ -6,6 +6,7 @@ const {
   PERSONA_DECK,
   BLACK_SWAN_CARDS,
   BUFF_CARDS,
+  OFF_BALANCE_RISK_ITEMS,
   buildViewModel,
   buildBudgetGuide,
   buildCompareSnapshot,
@@ -101,6 +102,10 @@ const ARENA_DIFF_KEYS = [
   'spouseInc',
   'mandatory',
   'flex',
+  'riskOtherDebts',
+  'riskVolatileCash',
+  'riskSwapOldHome',
+  'riskRolloverDebt',
 ];
 
 const TONE_PALETTE = {
@@ -251,6 +256,16 @@ function decorateBlackSwans(activeDebuffs) {
     tag: card.tag,
     desc: card.desc,
     active: Boolean(activeSet[card.id]),
+  }));
+}
+
+function decorateOffBalanceRisks(form) {
+  return OFF_BALANCE_RISK_ITEMS.map((item) => ({
+    key: item.key,
+    emoji: item.emoji,
+    title: item.title,
+    desc: item.desc,
+    checked: Boolean(form && form[item.key]),
   }));
 }
 
@@ -426,6 +441,7 @@ Page({
     budget: buildBudgetGuide(INITIAL_FORM),
     blackSwanCards: decorateBlackSwans([]),
     buffCards: decorateBuffs([], INITIAL_FORM),
+    offBalanceRiskCards: decorateOffBalanceRisks(INITIAL_FORM),
     arenaModified: false,
 
     displayScore: 0,
@@ -750,6 +766,7 @@ Page({
     patch.conf = conf;
     patch.blackSwanCards = decorateBlackSwans(conf.activeDebuffs || []);
     patch.buffCards = decorateBuffs(conf.activeBuffs || [], form);
+    patch.offBalanceRiskCards = decorateOffBalanceRisks(form);
     patch.fundOffsetPresets = estimateFundOffsetPresets(form);
     patch.arenaModified =
       activeStage === 'arena' && this._arenaBaseline
@@ -1290,6 +1307,25 @@ Page({
     this.setData({ aiDrawerOpen: !this.data.aiDrawerOpen });
   },
 
+  onJumpToAi() {
+    vibrateTap('light');
+    this.setData({ aiDrawerOpen: true }, () => {
+      if (wx.pageScrollTo) {
+        wx.pageScrollTo({ selector: '#aiShareCard', duration: 280 });
+      }
+    });
+  },
+
+  onToggleOffBalanceRisk(e) {
+    const key = e.currentTarget.dataset.key;
+    if (!key) return;
+    vibrateTap('light');
+    const cur = this.data.form;
+    const next = { ...cur };
+    next[key] = !cur[key];
+    this.recompute(next, { animateDelta: false });
+  },
+
   updatePriceObject(cur, newPrice) {
     const rawOldPrice = Number(cur.price);
     const hasOldPrice = !isTransientEmpty(cur.price) && Number.isFinite(rawOldPrice) && rawOldPrice > 0;
@@ -1387,7 +1423,7 @@ Page({
     let primaryInc = total;
     let spouseInc = 0;
     if (this._earnerDual) {
-      const ratio = this._incomePrimaryRatio || 0.62;
+      const ratio = this._incomePrimaryRatio || 0.6;
       primaryInc = round2(total * ratio);
       spouseInc = round2(Math.max(0, total - primaryInc));
     }

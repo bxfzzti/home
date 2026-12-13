@@ -25,6 +25,8 @@ export {
   PERSONA_DECK,
   BLACK_SWAN_CARDS,
   BUFF_CARDS,
+  OFF_BALANCE_RISK_ITEMS,
+  getActiveOffBalanceRisks,
   getActiveBlackSwanIds,
   applyBlackSwanCard,
   applyBuffCard,

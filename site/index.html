@@ -10,7 +10,7 @@
   <meta property="og:image" content="og.png">
   <title>买房底气测算 · 测测你的买房底气值</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261212b">
+  <link rel="stylesheet" href="styles.css?v=20261213">
 </head>
 <body>
   <div id="pageRoot" class="page-root">
@@ -380,12 +380,13 @@
             <div class="score-main">
               <span id="heroScoreGiant" class="score-giant">0</span>
               <div class="score-right-col">
-                <span class="score-slash">/ 100</span>
+                <span class="score-slash">/ 100 · 初步现金流底气</span>
                 <span id="heroTierTitle" class="score-tier-title"></span>
               </div>
             </div>
             <span id="heroDeltaPill" class="delta-pill" hidden></span>
           </div>
+          <div class="score-scope-note">仅含单笔新房贷现金流初筛 · 不含存量负债与表外风险</div>
 
           <div id="hpBar" class="hp-bar"></div>
           <div class="mbti-axes-line">
@@ -396,11 +397,12 @@
           <div class="roast-bubble">
             <div class="roast-head">
               <span class="roast-tag">毒舌诊断</span>
-              <span id="roastShockCnt" class="roast-shock-cnt">当前顺风局</span>
+              <span id="roastShockCnt" class="roast-shock-cnt">顺风初筛（未叠黑天鹅）</span>
             </div>
             <p id="roastBody" class="roast-body"></p>
             <p id="roastRx" class="roast-rx"></p>
           </div>
+          <div id="heroOffBalanceAlert" class="hero-off-balance-alert" hidden></div>
 
           <div class="hero-kpi-row">
             <div class="hero-kpi">
@@ -469,11 +471,12 @@
         <!-- 4-DIMENSION BREAKDOWN -->
         <div class="pop-card meters-card">
           <div class="row-between align-center gap-8">
-            <h2 class="deck-title">📊 四维底气拆解</h2>
-            <span class="deck-sub">哪项扣分最多一目了然</span>
+            <h2 class="deck-title">📊 四维初步底气拆解</h2>
+            <span class="deck-sub">单笔新房贷现金流初筛</span>
           </div>
           <div id="meterList" class="meter-list"></div>
           <div id="capReasonBox" class="cap-reason-box" hidden></div>
+          <div id="severeHintBox" class="severe-hint-box" hidden></div>
         </div>
 
         <!-- 36-MONTH SURVIVAL CURVE + 5-YEAR TRUTH -->
@@ -511,6 +514,22 @@
             调出两套不同总价或首付的方案点「+ 存进擂台」，就能直接横向对比哪套底气更稳！
           </div>
           <div id="pkList" class="pk-list" hidden></div>
+        </div>
+
+        <!-- OFF-BALANCE-SHEET RISK CHECKLIST -->
+        <div class="pop-card off-balance-card">
+          <div class="row-between align-center gap-8">
+            <div>
+              <h2 class="deck-title">🔍 表外风险排雷（4 项自检）</h2>
+              <p class="deck-sub">勾选你存在的情况，自动写入 AI 深度规划提示词</p>
+            </div>
+            <span id="offBalanceBadge" class="mini-pop-btn is-cream nowrap">0 / 4</span>
+          </div>
+          <div id="offBalanceGrid" class="card-grid-2"></div>
+          <div id="offBalanceWarning" class="off-balance-warning" hidden>
+            <p id="offBalanceWarningText" class="off-balance-warning-text"></p>
+            <button id="btnJumpToAi" type="button" class="mini-pop-btn is-violet nowrap">去 AI 深度排雷 →</button>
+          </div>
         </div>
 
         <!-- SHARE, POSTER & AI DEEP PROMPT -->
@@ -572,6 +591,6 @@
   <!-- TOAST -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.mjs?v=20261212b"></script>
+  <script type="module" src="app.mjs?v=20261213"></script>
 </body>
 </html>

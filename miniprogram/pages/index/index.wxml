@@ -561,7 +561,7 @@
           <view class="score-main">
             <text class="score-giant">{{displayScore}}</text>
             <view class="score-right-col">
-              <text class="score-slash">/ 100</text>
+              <text class="score-slash">/ 100 · 初步现金流底气</text>
               <text class="score-tier-title">{{conf && conf.ok ? conf.tier.title : ''}}</text>
             </view>
           </view>
@@ -569,6 +569,7 @@
             {{deltaText}}
           </view>
         </view>
+        <text class="score-scope-note">仅含单笔新房贷现金流初筛 · 不含存量负债与表外风险</text>
 
         <!-- 10-BLOCK RPG HP BAR -->
         <view class="hp-bar">
@@ -588,10 +589,13 @@
           <view class="roast-head">
             <text class="roast-tag">毒舌诊断</text>
             <text class="roast-shock-cnt" wx:if="{{conf && conf.activeDebuffCount > 0}}">已叠 {{conf.activeDebuffCount}} 项黑天鹅</text>
-            <text class="roast-shock-cnt" wx:else>当前顺风局</text>
+            <text class="roast-shock-cnt" wx:else>顺风初筛（未叠黑天鹅）</text>
           </view>
           <text class="roast-body">{{conf ? conf.roast : ''}}</text>
           <text class="roast-rx">💡 {{conf ? conf.prescription : ''}}</text>
+        </view>
+        <view wx:if="{{conf && conf.offBalanceWarning}}" class="hero-off-balance-alert">
+          ⚠️ {{conf.offBalanceWarning}}
         </view>
 
         <!-- 3 POP STAT TILES -->
@@ -713,8 +717,8 @@
       <!-- 4-DIMENSION BREAKDOWN -->
       <view wx:if="{{conf && conf.ok}}" class="pop-card meters-card">
         <view class="row-between align-center">
-          <text class="deck-title">📊 四维底气拆解</text>
-          <text class="deck-sub">哪项扣分最多一目了然</text>
+          <text class="deck-title">📊 四维初步底气拆解</text>
+          <text class="deck-sub">单笔新房贷现金流初筛</text>
         </view>
         <view class="meter-list">
           <view wx:for="{{conf.meters}}" wx:key="key" class="meter-item">
@@ -729,6 +733,9 @@
         </view>
         <view wx:if="{{conf.capReason}}" class="cap-reason-box">
           ⚠️ 底线封顶：{{conf.capReason}}（四维原分 {{conf.rawScore}} → 实得 {{conf.score}}）
+        </view>
+        <view wx:if="{{conf.severeHint}}" class="severe-hint-box">
+          🧊 极端断收参考：{{conf.severeHint}}
         </view>
       </view>
 
@@ -794,8 +801,39 @@
         </view>
       </view>
 
+      <!-- OFF-BALANCE-SHEET RISK CHECKLIST -->
+      <view class="pop-card off-balance-card">
+        <view class="row-between align-center">
+          <view>
+            <text class="deck-title">🔍 表外风险排雷（4 项自检）</text>
+            <text class="deck-sub">勾选你存在的情况，自动写入 AI 深度规划提示词</text>
+          </view>
+          <text class="mini-pop-btn {{conf && conf.offBalanceRiskCount > 0 ? 'is-violet' : 'is-cream'}}">{{conf ? conf.offBalanceRiskCount : 0}} / 4</text>
+        </view>
+        <view class="card-grid-2">
+          <view
+            wx:for="{{offBalanceRiskCards}}"
+            wx:key="key"
+            class="risk-check-card {{item.checked ? 'is-on' : ''}}"
+            data-key="{{item.key}}"
+            bindtap="onToggleOffBalanceRisk"
+          >
+            <view class="row-between align-center">
+              <text class="card-emoji">{{item.emoji}}</text>
+              <text class="risk-check-pill {{item.checked ? 'on' : ''}}">{{item.checked ? '已勾选' : '存在'}}</text>
+            </view>
+            <text class="card-name">{{item.title}}</text>
+            <text class="card-desc">{{item.desc}}</text>
+          </view>
+        </view>
+        <view wx:if="{{conf && conf.offBalanceWarning}}" class="off-balance-warning">
+          <text class="off-balance-warning-text">⚠️ {{conf.offBalanceWarning}}</text>
+          <view class="mini-pop-btn is-violet" bindtap="onJumpToAi">去 AI 深度排雷 →</view>
+        </view>
+      </view>
+
       <!-- SHARE, POSTER & AI DEEP PROMPT -->
-      <view class="pop-card share-card">
+      <view id="aiShareCard" class="pop-card share-card">
         <text class="deck-title">📣 晒出你的买房底气卡</text>
         <text class="deck-sub">生成高清鉴定海报，或直接转发给伴侣继续测同款</text>
         <view class="share-btn-grid">
